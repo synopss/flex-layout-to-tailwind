@@ -224,6 +224,13 @@ test.for([
     extension: 'cjs',
   },
   { major: 4, styles: '@import "tailwindcss" prefix(tw);', config: '', extension: 'cjs' },
+  { major: 4, styles: '@import "tailwindcss" theme(prefix(tw));', config: '', extension: 'cjs' },
+  {
+    major: 4,
+    styles: '@import "tailwindcss";\n@import "tailwindcss/theme.css" theme(prefix(tw));',
+    config: '',
+    extension: 'cjs',
+  },
   {
     major: 4,
     styles:
@@ -291,7 +298,10 @@ test('ignores plugin options, strings and comments when detecting a project pref
     'tailwind.config.js': `const options = { prefix: 'other-' };
       const more = ['src/**/*.ts'];
       options[key] = 'ignored';
+      options.prefix = 'btn-';
+      options['prefix'] = 'other-';
       Object.assign(options, {prefix: 'ignored-'});
+      delete options.prefix;
       module.exports = {
         content: ['https://example.test', './src/**/*', ...more],
         plugins: [plugin({prefix: 'btn-'}, ...settings)],
@@ -299,7 +309,11 @@ test('ignores plugin options, strings and comments when detecting a project pref
         prefix: ''
       };
       module.exports['plugins'] = [];
-      const read = module.exports[key];`,
+      const read = module.exports[key];
+      Reflect.set(module.exports, 'theme', {});
+      Object.defineProperty(module.exports, 'plugins', {value: [], configurable: true});
+      Reflect.deleteProperty(module.exports, 'plugins');
+      delete module.exports['plugins'];`,
     'src/card.html': '<p fxLayout="row"></p>',
   });
   migrate('.', 0, '--skip-install');
@@ -308,6 +322,11 @@ test('ignores plugin options, strings and comments when detecting a project pref
 
 test.for([
   { major: 4, styles: '@import "tailwindcss" prefix(Tw);', config: '' },
+  {
+    major: 4,
+    styles: '@import "tailwindcss" prefix(tw); @import "tailwindcss/theme.css" theme(prefix(ui));',
+    config: '',
+  },
   { major: 4, styles: '@import "tailwindcss" prefix(tw); @theme prefix(ui) {}', config: '' },
   { major: 4, styles: '@import "tailwindcss/theme.css"; @import "tailwindcss/utilities.css" prefix(tw);', config: '' },
   { major: 4, styles: '@import "tailwindcss" prefix(tw);', config: "module.exports = { prefix: 'other-' };" },
@@ -322,6 +341,9 @@ test.for([
   { major: 3, styles: '', config: "const shared = { prefix: 'tw-' }; module.exports={ ...shared, theme:{} };" },
   { major: 3, styles: '', config: 'module.exports = {}; module.exports.prefix = getPrefix();' },
   { major: 3, styles: '', config: "module.exports = {}; module.exports.prefix ||= 'tw-';" },
+  { major: 3, styles: '', config: "module.exports = {prefix:'tw-'}; module['exports'].prefix = 'ui-';" },
+  { major: 3, styles: '', config: "module.exports = {}; module['exports']['prefix'] = 'ui-';" },
+  { major: 3, styles: '', config: "module['exports'] = {}; const cfg = module.exports; cfg[key] = 'tw-';" },
   { major: 3, styles: '', config: "module.exports = {}\nconst config = module.exports\nconfig[key] = 'tw-';" },
   { major: 3, styles: '', config: "const cfg = {}; const alias = cfg; alias[key] = 'tw-'; export default cfg;" },
   {
@@ -335,6 +357,29 @@ test.for([
   { major: 4, styles: '@import "tailwindcss" prefix(tw); @layer theme { @theme prefix(ui) {} }', config: '' },
   { major: 3, styles: '', config: "module.exports = {}; module.exports = {prefix:'tw-'};" },
   { major: 3, styles: '', config: "module.exports = {}; Object.assign(module.exports, {prefix:'tw-'});" },
+  { major: 3, styles: '', config: "module.exports = {prefix:'tw-'}; delete module.exports.prefix;" },
+  { major: 3, styles: '', config: "module.exports = {prefix:'tw-'}; delete (module.exports).prefix;" },
+  { major: 3, styles: '', config: "const cfg = {prefix:'tw-'}; delete (cfg as any).prefix; export default cfg;" },
+  { major: 3, styles: '', config: "const cfg = {}; (cfg as any)[key] = 'tw-'; export default cfg;" },
+  {
+    major: 3,
+    styles: '',
+    config: "const cfg = {}; const alias = (cfg as any); alias.prefix = 'tw-'; export default cfg;",
+  },
+  { major: 3, styles: '', config: "module.exports = {}; (module.exports)['prefix'] = 'tw-';" },
+  { major: 3, styles: '', config: "module.exports = {}; Reflect.set(module.exports, key, 'tw-');" },
+  { major: 3, styles: '', config: "const cfg = {}; Reflect.set((cfg as any), 'prefix', 'tw-'); export default cfg;" },
+  { major: 3, styles: '', config: "const cfg = {prefix:'tw-'}; delete (cfg?.prefix); export default cfg;" },
+  {
+    major: 3,
+    styles: '',
+    config: "const cfg = {prefix:'tw-'}; const other = cfg; delete other[key]; export default cfg;",
+  },
+  {
+    major: 3,
+    styles: '',
+    config: "module.exports = {prefix:'tw-'}; Reflect.deleteProperty(module.exports, 'prefix');",
+  },
   {
     major: 3,
     styles: '',
@@ -345,7 +390,7 @@ test.for([
     'package.json': JSON.stringify({ dependencies: { tailwindcss: `^${major}.0.0` } }),
     'src/card.html': '<div fxLayout="row" fxLayout.xs="column"></div>',
     'src/styles.css': styles,
-    ...(config ? { 'tailwind.config.cjs': config } : {}),
+    ...(config ? { [config.includes('export default') ? 'tailwind.config.ts' : 'tailwind.config.cjs']: config } : {}),
   };
   const { exists, read, migrate } = project(t, files);
   for (const flags of [['--dry-run'], []]) {
@@ -361,6 +406,11 @@ test.for([
 test.for([
   ['@media print { @import "tailwindcss"; }', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss" print;', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss/utilities.css" print; @import "tailwindcss";', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss/theme.css" print; @import "tailwindcss";', 'Incomplete Tailwind setup'],
+  ['@media print { @import "tailwindcss"; } @import "tailwindcss";', 'Incomplete Tailwind setup'],
+  ['@media print { @theme { --color-foo: red; } } @layer x { @import "tailwindcss"; }', 'Incomplete Tailwind setup'],
+  ['@theme { --color-foo: red; } @layer x { @import "tailwindcss/utilities.css"; }', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss" supports(display:grid);', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss/theme.css" layer(theme);', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss" reference;', 'Incomplete Tailwind setup'],
@@ -379,7 +429,9 @@ test.for([
     'src/styles.css': styles,
   };
   const { exists, read, migrate } = project(t, files);
-  expect(JSON.parse(migrate('.', 1, '--json')).error).toContain(error);
+  for (const flags of [['--dry-run'], []]) {
+    expect(JSON.parse(migrate('.', 1, '--json', ...flags)).error).toContain(error);
+  }
   for (const [file, text] of Object.entries(files)) expect(read(file)).toBe(text);
   expect(exists('tailwind.config.cjs')).toBe(false);
   expect(exists('installs.log')).toBe(false);
@@ -412,9 +464,11 @@ test.for([
 
 test.for([
   '@import "tailwindcss";\n@import "tailwindcss" reference;',
+  '@import "tailwindcss";\n@import "tailwindcss/utilities.css" print;',
+  '@import "tailwindcss";\n@media print { @theme { --color-foo: red; } }',
   '@import "tailwindcss";\n@reference "tailwindcss" prefix(tw);',
   '@import "tailwindcss/utilities.css" reference;\n@import "tailwindcss";',
-])('accepts a reference after an active theme or for utilities only %s', (styles, t) => {
+])('accepts references and scoped imports that leave global utilities intact %s', (styles, t) => {
   const { read, migrate } = project(t, {
     'package.json': '{"dependencies":{"tailwindcss":"^4.0.0"}}',
     'src/card.html': '<div fxLayout="row"></div>',

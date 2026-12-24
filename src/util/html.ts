@@ -14,7 +14,16 @@ export function utility(element: Element, token: string) {
   return prefixUtility(token, prefixes.get(element));
 }
 
+// Only grouped sizing and grid projections generate [class]. Their finite
+// alternatives cannot override independent order, alignment or offset styles.
+const projectedClasses = new WeakSet<Element>();
+
+export function hasProjectedClasses(element: Element) {
+  return projectedClasses.has(element);
+}
+
 export function addBinding(element: Element, name: string, expression: string) {
+  if (name === '[class]') projectedClasses.add(element);
   const binding = name.replace(/^\[class\.(.+)\]$/, (_, token) => `[class.${utility(element, token)}]`);
   element.attribs[binding] = expression;
 }

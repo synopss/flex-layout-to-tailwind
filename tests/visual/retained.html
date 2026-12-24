@@ -22,3 +22,10 @@
 <section id="mixed-alias" [fxLayout]="'row'" fxLayout.xs="column"><i>A</i><b>B</b></section>
 <section id="margin" fxLayout="row" fxLayoutGap="8px"><i class="mr-8">A</i><b>B</b></section>
 <section fxLayout="row"><i id="replace-order" [className]="label" fxFlexOrder="3">A</i><b>B</b></section>
+<section id="text-gap" fxLayout="row" fxLayoutGap="8px"><i>A</i>{{ label }}<b>B</b></section>
+<section id="contents-gap" fxLayout="row" fxLayoutGap="8px"><i>A</i><span class="contents"><b>B</b><b>C</b></span></section>
+<section id="fill-margin" fxFill style="margin:20px">A</section>
+<section fxLayout="row"><i id="runtime-order" [ngClass]="orderClass" fxFlexOrder="2">A</i><b class="order-8">B</b></section>
+<section id="implicit-inline" class="inline-flex"><i fxFlex="50">A</i></section>
+<section id="explicit-inline" fxLayout="row inline"><i fxFlex="50">A</i></section>
+<section id="positioned" fxLayout="row" fxLayoutGap="8px"><i fxFlex>A</i><b style="position:absolute">B</b></section>

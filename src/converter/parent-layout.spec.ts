@@ -12,6 +12,7 @@ describe('layout dependencies across elements', () => {
     'fxLayout="column" style="display:grid"',
     'fxLayout="column" class="grid"',
     'class="grid"',
+    'class="inline-flex"',
     'class="flex !flex-col"',
     'class="flex flex-col!"',
     'class="flex [flex-direction:column]"',
@@ -152,13 +153,24 @@ describe('layout dependencies across elements', () => {
     expect(transformTemplate(input).html).toBe(input);
   });
 
+  it('keeps implicit inline-flex sizing but migrates explicitly inline layouts', () => {
+    const prefix = { major: 3, prefix: 'tw-' } as const;
+    const retained = '<div class="tw-inline-flex"><b fxFlexOffset="8px"></b></div>';
+    const html = retained + '<div fxLayout="row inline"><b fxFlex></b></div>';
+    const result = transformTemplate(html, prefix);
+    expect(result.html).toBe(retained + '<div class="tw-inline-flex tw-flex-row"><b class="tw-flex-1"></b></div>');
+    expect(result.warnings).toEqual(['Manual migration required for fxFlexOffset']);
+    expect(transformTemplate(result.html, prefix)).toEqual(result);
+  });
+
   it('respects prefixed existing display utilities and applies prefixes to inferred flex parents', () => {
     const setting = { major: 4, prefix: 'tw' } as const;
     const input = '<div class="outer"><i fxFlex></i></div><div class="tw:inline-flex"><b fxFlex></b></div>';
     const html =
-      '<div class="outer tw:flex"><i class="tw:flex-1"></i></div><div class="tw:inline-flex"><b class="tw:flex-1"></b></div>';
-    expect(transformTemplate(input, setting)).toEqual({ html, warnings: [] });
-    expect(transformTemplate(html, setting)).toEqual({ html, warnings: [] });
+      '<div class="outer tw:flex"><i class="tw:flex-1"></i></div><div class="tw:inline-flex"><b fxFlex></b></div>';
+    const warnings = ['Manual migration required for fxFlex'];
+    expect(transformTemplate(input, setting)).toEqual({ html, warnings });
+    expect(transformTemplate(html, setting)).toEqual({ html, warnings });
   });
 });
 

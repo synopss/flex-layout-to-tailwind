@@ -191,7 +191,11 @@ describe('inline styles competing with gap utilities', () => {
 describe('spacing utilities masked by Angular inline styles', () => {
   it.each([
     [undefined, 'class="mr-8"'],
+    [undefined, `[ngClass.xs]="'mr-8'"`],
+    [undefined, 'data-bind-ngStyle.lt-md="styles"'],
     [undefined, 'class="xs:-mx-4"'],
+    [undefined, 'class="-mbs-4"'],
+    [{ major: 4, prefix: 'tw' }, 'class="tw:xs:mbe-2!"'],
     [undefined, 'class="[margin-inline-end:32px]"'],
     [undefined, 'class="m&#45;4"'],
     [undefined, 'class="card {{ classes }}"'],
@@ -215,6 +219,8 @@ describe('spacing utilities masked by Angular inline styles', () => {
     ['class="ml-8"', ''],
     ['[class.mt-4]="active"', ''],
     ['', 'class="pl-8"'],
+    ['', 'class="pbs-8"'],
+    ['', '[class.pbe-2]="active"'],
     ['', 'class="xs:[padding-top:4px]"'],
     ['', 'data-bind-class.px-2="wide"'],
   ])('keeps grid spacing with %s on the host and %s on a child', (host, child) => {
@@ -375,4 +381,98 @@ it.each([
   const result = transformTemplate(html, { major, prefix });
   expect(result.html).toBe(html);
   expect(result.warnings).toHaveLength(2);
+});
+
+describe('gaps between element children', () => {
+  it.each([
+    'Label',
+    '{{ label }}',
+    '<ng-container>{{ label }}</ng-container>',
+    '<ng-template [ngIf]="shown">Label</ng-template>',
+    '<i class="contents"><b>A</b><b>B</b></i>',
+    '<i class="xs:[display:contents]"><b>A</b><b>B</b></i>',
+    '<i class="[display:var(--mode)]" style="--mode:contents"><b>A</b><b>B</b></i>',
+    '<i [class.contents]="flat"><b>A</b><b>B</b></i>',
+    '<i style="display:/**/contents"><b>A</b><b>B</b></i>',
+    '<i style="display:var(--mode, contents)"><b>A</b><b>B</b></i>',
+    '<i [style.display]="display"><b>A</b><b>B</b></i>',
+    '@if (show) {Label} @else {<i>Other</i>}',
+    '@if (show) {<i>A</i>} @else {{{ label }}}',
+    '@for (item of items; track item.id) {<i>{{item.name}}</i>} @empty {None}',
+    '@if (show) {<i>A</i>} More',
+    '@if (show) {<i>A</i>',
+    '}',
+  ])('does not add native spacing around %s', child => {
+    for (const attrs of ['fxLayout="row" fxLayoutGap="8px"', 'fxLayoutGap.xs="10%" fxLayout="row"']) {
+      const html = `<section ${attrs}>${child}<button>Go</button></section>`;
+      const result = transformTemplate(html);
+      expect(result.html).toBe(html);
+      expect(result.warnings).toContainEqual(expect.stringContaining('fxLayoutGap'));
+      expect(transformTemplate(result.html)).toEqual(result);
+    }
+  });
+
+  it.each([
+    [undefined, 'style="position:absolute"'],
+    [undefined, 'style="position:var(--overlay)"'],
+    [undefined, 'style="color:red; POSITION&#58;/**/fixed !important"'],
+    [undefined, 'class="absolute"'],
+    [undefined, 'class="xs:!fixed"'],
+    [undefined, 'class="[position:fixed]"'],
+    [undefined, 'class="[position:var(--overlay)]"'],
+    [undefined, '[class.absolute]="overlay"'],
+    [undefined, 'data-bind-style.position="position"'],
+    [undefined, '[style.position]="position"'],
+    [undefined, 'style.position="{{position}}"'],
+    [{ major: 3, prefix: 'tw-' }, 'class="xs:tw-absolute"'],
+    [{ major: 3, prefix: 'tw-' }, 'class="xs:[position:absolute]"'],
+    [{ major: 4, prefix: 'tw' }, 'class="tw:xs:fixed!"'],
+  ] as const)('keeps margins before an out-of-flow child with prefix %j and %s', (prefix, attribute) => {
+    for (const attrs of ['fxLayout="row" fxLayoutGap="8px"', 'fxLayoutGap.xs="10%" fxLayout="row"']) {
+      const html = `<section ${attrs}><i fxFlex>A</i><ng-container><b ${attribute}>B</b></ng-container></section>`;
+      const result = transformTemplate(html, prefix);
+      expect(result.html).toBe(html);
+      expect(result.warnings).toContainEqual(expect.stringContaining('fxLayoutGap'));
+      expect(transformTemplate(result.html, prefix)).toEqual(result);
+    }
+  });
+
+  it('still spaces in-flow items and ignores positioned descendants', () => {
+    const children = '<i class="relative"><b class="absolute">A</b></i><i style="position:sticky">B</i>';
+    const result = transformTemplate(`<div fxLayout="row" fxLayoutGap="8px">${children}</div>`);
+    expect(result).toEqual({ html: `<div class="flex flex-row gap-2">${children}</div>`, warnings: [] });
+  });
+
+  it.each(['fxLayoutGap="16px grid"', 'fxLayoutGap.xs="8px grid"', '[fxLayoutGap]="gap"'])(
+    'keeps nested grid margins on a child with %s',
+    attrs => {
+      const html = `<div fxLayout="row" fxLayoutGap="8px"><ng-container><i ${attrs}><b>A</b></i></ng-container><i>B</i></div>`;
+      const result = transformTemplate(html);
+      expect(result.html).toBe(html);
+      expect(result.warnings).toContain('Manual migration required for fxLayoutGap');
+      expect(transformTemplate(result.html)).toEqual(result);
+    },
+  );
+
+  it.each([
+    '@if (show) {<i>A</i>} @else {<b>B</b>}',
+    '@if (enabled) {<i>A</i>} @else if (matches(") {", {id: 1})) {<b>B</b>}',
+    '@for (item of items; track item.id) {<i>{{item.name}}</i>} @empty {<b>None</b>}',
+    '<ng-container>@for (item of items; track item) {@if (item.active) {<i>{{item}}</i>}}</ng-container>',
+    '@let title = getTitle(";"); @if (title) {<i>{{title}}</i>}',
+    '@switch (mode) {@case (1) {<i>A</i>} @default {<b>B</b>}}',
+  ])('ignores non-rendered control flow around element children in %s', content => {
+    const children = `<button>Go</button>${content}`;
+    const html = `<section fxLayout="row" fxLayoutGap="8px">${children}</section>`;
+    const result = transformTemplate(html);
+    expect(result).toEqual({ html: `<section class="flex flex-row gap-2">${children}</section>`, warnings: [] });
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it('ignores formatting, comments and text inside flex items', () => {
+    const html = '<div fxLayout="row" fxLayoutGap="8px">\n<i>{{label}}</i>\n<!-- note --> <button>Go</button></div>';
+    const result = transformTemplate(html);
+    expect(result.html).toContain('class="flex flex-row gap-2"');
+    expect(result.warnings).toEqual([]);
+  });
 });

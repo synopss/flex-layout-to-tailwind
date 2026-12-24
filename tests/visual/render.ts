@@ -12,6 +12,7 @@ export let changeFactors: (grow: string, shrink: string) => void;
 export async function render(template: string, withDirectives: boolean) {
   class Cards {
     label = 'First';
+    orderClass = 'order-8';
     hidden = true;
     falseText = 'false';
     emptyText = '';

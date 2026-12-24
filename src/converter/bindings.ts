@@ -30,7 +30,10 @@ function inputs(attrs: Attributes): Input[] {
 // A whole-class binding can replace generated utilities or introduce
 // conflicting sizing classes, even when the new classes are all static.
 function bindsClasses({ name, value, bound }: Input) {
-  return name === 'ngClass' || (['class', 'attr.class', 'className'].includes(name) && (bound || value.includes('{{')));
+  return (
+    /^ngClass(?:\.|$)/.test(name) ||
+    (['class', 'attr.class', 'className'].includes(name) && (bound || value.includes('{{')))
+  );
 }
 
 // Render all complete alternatives through the literal converter first. If any
@@ -84,36 +87,33 @@ function basisLiteral(expression: string) {
   return isLiteral('fxFlex', basis) ? basis : undefined;
 }
 
+// Logical dimensions can resolve to either physical axis depending on writing-mode.
+const sizingProperty =
+  /^(?:box-?sizing|flex(?:-?grow|-?shrink|-?basis)?|(?:min|max)-?(?:width|height|(?:inline|block)-?size)|--fltt-(?:grow|shrink))$/i;
+
 function hasSizingStyle({ name, value, bound }: Input) {
   if (name === 'style') {
     const declarations = normalizedStyle(value);
-    return (
-      bound ||
-      /(?:^|;)\s*(?:box-sizing|flex(?:-grow|-shrink|-basis)?|(?:min|max)-(?:width|height)|--fltt-(?:grow|shrink))\s*:/i.test(
-        declarations,
-      )
-    );
+    return bound || declarations.split(';').some(part => sizingProperty.test(part.split(':', 1)[0].trim()));
   }
-  return /^(?:ngStyle|attr\.style|style\.(?:box-?sizing|flex(?:-?grow|-?shrink|-?basis)?|(?:min|max)-?(?:width|height)|--fltt-(?:grow|shrink)))(?:\.|$)/i.test(
-    name,
-  );
+  if (/^(?:ngStyle|attr\.style)(?:\.|$)/i.test(name)) return true;
+  return name.startsWith('style.') && sizingProperty.test(name.split('.')[1]);
 }
 
 // Check the utility after stripping the configured prefix. Keep variants on
 // the token itself so that a responsive class can't match a base projection.
 function sizingUtility(element: Element, token: string) {
   // Tailwind 3 emits arbitrary properties without the configured prefix.
-  if (
-    /(?:^|:)!?\[(?:box-sizing|flex(?:-grow|-shrink|-basis)?|(?:min|max)-(?:width|height)|--fltt-(?:grow|shrink)):/.test(
-      token,
-    )
-  ) {
-    return layoutUtility(element, token) || (utility(element, token) === token ? token : '');
+  for (const [, name] of token.matchAll(/(?:^|:)!?\[([\w-]+):/g)) {
+    if (sizingProperty.test(name)) {
+      return layoutUtility(element, token) || (utility(element, token) === token ? token : '');
+    }
   }
   const normalized = layoutUtility(element, token);
   const name = normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, '');
   if (/^(?:grow|shrink|flex-grow|flex-shrink)(?:-|$)/.test(name)) return normalized;
-  if (/^(?:basis-|(?:min|max)-[wh]-|box-content$|flex-(?:auto$|none$|initial$|[0-9[(]))/.test(name)) return normalized;
+  if (/^(?:basis-|(?:min|max)-(?:[wh]|inline|block)-|box-content$|flex-(?:auto$|none$|initial$|[0-9[(]))/.test(name))
+    return normalized;
   return '';
 }
 
@@ -129,6 +129,7 @@ function blockedSizing(element: Element, all: Input[]) {
   return all.some(
     input =>
       /^(?:fxGrow|fxShrink)\./.test(input.name) ||
+      /^(?:fxFill|fxFlexFill)$/.test(input.name) ||
       bindsClasses(input) ||
       hasSizingStyle(input) ||
       (input.name.startsWith('class.') && sizingUtility(element, input.name.slice(6))),

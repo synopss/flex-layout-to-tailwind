@@ -25,12 +25,15 @@ function insertRules(before: string, root: Root, lines: string[]) {
 
 // Tailwind expands imports inside layers, selectors and conditional blocks.
 // Only globally available utility and theme imports can cover every template.
-function globalImport(rule: AtRule, params: string) {
+function globalScope(rule: AtRule, params: string) {
   for (let parent = rule.parent; parent && parent.type !== 'root'; parent = parent.parent) {
     if (parent.type !== 'atrule' || parent.name !== 'layer') return false;
   }
+  if (rule.name === 'theme') return true;
   // Strings were masked, including paths in source("...").
-  return /^""(?:\s+(?:all|important|layer|(?:layer|source|theme|prefix)\([^()]*\)))*$/.test(params);
+  return /^""(?:\s+(?:all|important|layer|(?:layer|source|prefix)\([^()]*\)|theme\((?:[^()]|prefix\([^()]*\))*\)))*$/.test(
+    params,
+  );
 }
 
 export function inspectStyles(before: string, file: string) {
@@ -47,28 +50,44 @@ export function inspectStyles(before: string, file: string) {
   root.walkAtRules(rule => {
     rules.push(rule);
   });
-  const imports = rules.filter(
-    rule =>
-      (rule.name === 'import' || rule.name === 'reference') && /^(?:url\(\s*)?['"]?tailwindcss['"/)]/.test(rule.params),
-  );
-  const activeImports = [];
+  const imports: AtRule[] = [];
+  let globalTheme: boolean | undefined;
+  let globalUtilities: boolean | undefined;
+  let firstLocalThemeIsGlobal: boolean | undefined;
   let firstThemeIsReference: boolean | undefined;
   let prefix: string | undefined;
   let themePrefixed = false;
-  for (const rule of [...imports, ...rules.filter(rule => rule.name === 'theme')]) {
+  for (const rule of rules) {
+    if (rule.name !== 'theme') {
+      if (rule.name !== 'import' && rule.name !== 'reference') continue;
+      if (!/^(?:url\(\s*)?['"]?tailwindcss['"/)]/.test(rule.params)) continue;
+      imports.push(rule);
+    }
     // Ignore paths and source strings. Only a theme-bearing rule sets the v4
     // prefix, even when the utilities import itself specifies prefix(...).
     const params = rule.params.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
     const themeImport = /^(['"])tailwindcss(?:\/(?:index|theme)(?:\.css)?)?\1/.test(rule.params);
-    if (rule.name !== 'theme') {
+    if (rule.name === 'theme') {
+      // The first local theme can capture variables from later imports.
+      // A local block alone does not supply Tailwind's default tokens.
+      firstLocalThemeIsGlobal ??= globalScope(rule, params);
+    } else {
       const reference = rule.name === 'reference' || params.split(/\s+/).includes('reference');
       if (themeImport) firstThemeIsReference ??= reference;
-      if (!reference && globalImport(rule, params)) activeImports.push(rule);
+      // Tailwind emits each part at its first active import. A later global
+      // import cannot move print-only selectors or variables onto the screen.
+      if (!reference) {
+        const utilitiesImport = /^(['"])tailwindcss(?:\/(?:index|utilities)(?:\.css)?)?\1/.test(rule.params);
+        const global = globalScope(rule, params);
+        if (themeImport) globalTheme ??= global && firstLocalThemeIsGlobal !== false;
+        if (utilitiesImport) globalUtilities ??= global;
+      }
       // @reference takes only a path. Unlike @import, it ignores prefix(...).
       if (rule.name === 'reference') continue;
     }
-    for (const match of params.matchAll(/(?:^|\s)prefix\b/g)) {
-      const value = /^\(([a-z]+)\)(?=\s|$)/.exec(params.slice(match.index + match[0].length))?.[1];
+    // Both prefix(tw) and theme(prefix(tw)) configure the imported theme.
+    for (const match of params.matchAll(/(?:^|\s|\btheme\()prefix\b/g)) {
+      const value = /^\(([a-z]+)\)(?=\s|\)|$)/.exec(params.slice(match.index + match[0].length))?.[1];
       if (!value) rejectPrefix(file, 'Tailwind 4 requires prefix(...) with lowercase letters only.');
       if (prefix && prefix !== value) rejectPrefix(file, 'Conflicting CSS prefixes.');
       prefix = value;
@@ -76,7 +95,7 @@ export function inspectStyles(before: string, file: string) {
     }
   }
   if (prefix && !themePrefixed) rejectPrefix(file, 'Specify prefix(...) on the Tailwind theme import.');
-  return { before, file, root, rules, imports, activeImports, firstThemeIsReference, prefix };
+  return { before, file, root, rules, imports, globalTheme, globalUtilities, firstThemeIsReference, prefix };
 }
 
 export function addStyles(styles: ReturnType<typeof inspectStyles>, major: number, config: string, warnings: string[]) {
@@ -101,14 +120,7 @@ export function addStyles(styles: ReturnType<typeof inspectStyles>, major: numbe
     }
     if (!imports.length) lines.push('@import "tailwindcss";');
     else {
-      // Split imports need both the utility generator and the theme tokens
-      // used by classes such as gap-4. URL imports are not expanded by Tailwind.
-      const entries = styles.activeImports.map(rule =>
-        /^(['"])tailwindcss(?:\/([\w-]+)(?:\.css)?)?\1(?:\s|$)/.exec(rule.params),
-      );
-      const full = entries.some(entry => entry && (!entry[2] || entry[2] === 'index'));
-      const split = ['theme', 'utilities'].every(name => entries.some(entry => entry?.[2] === name));
-      if (!full && !split) {
+      if (!styles.globalTheme || !styles.globalUtilities) {
         throw new Error(
           `Incomplete Tailwind setup in ${file}. Import "tailwindcss" or both its theme and utilities globally before migrating.`,
         );

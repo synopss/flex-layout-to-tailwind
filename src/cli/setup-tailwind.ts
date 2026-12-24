@@ -17,24 +17,38 @@ function configStub(filename: string): string {
 function checkPrefixWrites(config: string, source: string, identifier?: string) {
   const aliases = new Set(['module.exports']);
   if (identifier) aliases.add(identifier);
-  const assignment = /^\s*(?:\?\?|\|\||&&|\+)?=(?!=|>)/;
-  for (const match of source.matchAll(/\.\s*prefix\b|\[\s*"prefix"\s*\]/g)) {
-    if (assignment.test(source.slice(match.index + match[0].length)))
-      rejectPrefix(config, 'Set the prefix directly in the exported config object.');
-  }
-  const references =
-    /(?<![\w$])([\w$]+)(?:\s*:\s*[\w.]+)?\s*=\s*(module\s*\.\s*exports|[\w$]+)(?=[ \t]*(?:[;,\r\n]|$))/g;
+  const assignment = /^(?:\s*\))*\s*(?:\?\?|\|\||&&|\+)?=(?!=|>)/;
+  // Parentheses, simple TypeScript casts and non-null assertions keep the
+  // same object. Capture only the underlying name in all three checks.
+  const reference = String.raw`(?:\(\s*)*(module\s*\.\s*exports|[\w$]+)(?:\s+as\s+[\w$.]+|!|\s*\))*`;
+  const references = new RegExp(
+    String.raw`(?<![\w$])([\w$]+)(?:\s*:\s*[\w.]+)?\s*=\s*${reference}(?=[ \t]*(?:[;,\r\n]|$))`,
+    'g',
+  );
   for (const [, alias, target] of source.matchAll(references)) {
     if (aliases.has(target.replace(/\s+/g, ''))) aliases.add(alias);
   }
-  const mutations =
-    /\b(?:Object\s*\.\s*(?:assign|definePropert(?:y|ies))|Reflect\s*\.\s*set)\s*\(\s*(module\s*\.\s*exports|[\w$]+)\s*,/g;
-  for (const [, target] of source.matchAll(mutations)) {
-    if (aliases.has(target.replace(/\s+/g, ''))) rejectPrefix(config, 'A mutation may override the exported prefix.');
+  const mutations = new RegExp(
+    String.raw`\b(Object\s*\.\s*(?:assign|definePropert(?:y|ies))|Reflect\s*\.\s*(?:set|defineProperty|deleteProperty))\s*\(\s*${reference}\s*,`,
+    'g',
+  );
+  for (const match of source.matchAll(mutations)) {
+    if (!aliases.has(match[2].replace(/\s+/g, ''))) continue;
+    if (!/(?:assign|defineProperties)$/.test(match[1])) {
+      const key = /^\s*("[\w-]*")\s*[,)]/.exec(source.slice(match.index + match[0].length))?.[1];
+      if (key && key !== '"prefix"') continue;
+    }
+    rejectPrefix(config, 'A mutation may override the exported prefix.');
   }
-  for (const match of source.matchAll(/(?<![\w$])(module\s*\.\s*exports|[\w$]+)\s*\[/g)) {
-    if (!aliases.has(match[1].replace(/\s+/g, ''))) continue;
+  const access = new RegExp(String.raw`(?<![\w$])(delete\b\s*)?${reference}\s*((?:\?\.\s*)?\[|\??\.\s*prefix\b)`, 'g');
+  for (const match of source.matchAll(access)) {
+    if (!aliases.has(match[2].replace(/\s+/g, ''))) continue;
     const start = match.index + match[0].length;
+    if (!match[3].endsWith('[')) {
+      if (match[1] || assignment.test(source.slice(start)))
+        rejectPrefix(config, 'Set the prefix directly in the exported config object.');
+      continue;
+    }
     let end = start;
     let depth = 1;
     while (depth && end < source.length) {
@@ -42,17 +56,17 @@ function checkPrefixWrites(config: string, source: string, identifier?: string) 
       if (source[end] === ']') depth--;
       end++;
     }
-    if (!assignment.test(source.slice(end))) continue;
+    if (!match[1] && !assignment.test(source.slice(end))) continue;
     const key = source.slice(start, end - 1).trim();
     if (key !== '"prefix"' && /^"[\w-]*"$/.test(key)) continue;
-    rejectPrefix(config, 'A computed assignment may override the exported prefix.');
+    rejectPrefix(config, 'A computed mutation may override the exported prefix.');
   }
 }
 
 function configPrefix(config: string, contents: string) {
   // Never load the target's JS/TS. Keep only simple string literals, hiding
   // comment-like characters in URLs and glob patterns before matching keys.
-  const source = contents.replace(
+  const masked = contents.replace(
     /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
     token => {
       if (token.startsWith('/')) return ' ';
@@ -60,6 +74,8 @@ function configPrefix(config: string, contents: string) {
       return /^[\w-]*$/.test(value) ? `"${value}"` : '"?"';
     },
   );
+  // Normalize both CommonJS spellings for export, alias and write checks.
+  const source = masked.replace(/\bmodule\s*\[\s*"exports"\s*\]/g, 'module.exports');
   // Plugin options and theme maps can have unrelated keys named prefix.
   const exportsPattern = /(?:\bmodule\s*\.\s*exports\s*=(?!=)|\bexport\s+default\b)\s*/g;
   const exported = exportsPattern.exec(source);

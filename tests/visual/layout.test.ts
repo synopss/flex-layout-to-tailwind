@@ -266,6 +266,10 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
         return b.left - a.right;
       };
       const [a, b] = byId('trailing').children;
+      const text = document.createRange();
+      text.selectNodeContents(byId('text-gap').childNodes[1]);
+      const textEnd = text.getBoundingClientRect().right;
+      const [first, second] = byId('contents-gap').querySelectorAll('b');
       return {
         hide: getComputedStyle(byId('toggle-hide').children[0]).marginRight,
         show: getComputedStyle(byId('toggle-show').children[0]).marginRight,
@@ -281,6 +285,15 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
         margin: gap('margin'),
         mixed: style('mixed-alias').flexDirection,
         order: style('replace-order').order,
+        afterText: byId('text-gap').children[1].getBoundingClientRect().left - textEnd,
+        withinContents: second.getBoundingClientRect().left - first.getBoundingClientRect().right,
+        fillMargin: style('fill-margin').marginLeft,
+        runtimeOrder: style('runtime-order').order,
+        implicitInline: style('implicit-inline').display,
+        explicitInline: style('explicit-inline').display,
+        trailingSpace:
+          byId('positioned').getBoundingClientRect().right -
+          byId('positioned').children[0].getBoundingClientRect().right,
         independent: style('independent').flexDirection,
       };
     });
@@ -312,6 +325,13 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
       margin: 8,
       mixed: width === 375 ? 'column' : 'row',
       order: '3',
+      afterText: 0,
+      withinContents: 0,
+      fillMargin: '0px',
+      runtimeOrder: '2',
+      implicitInline: 'flex',
+      explicitInline: 'inline-flex',
+      trailingSpace: 8,
       independent: 'column',
     };
     for (const page of pages) await expect.poll(() => read(page), { timeout: 5000 }).toEqual(expected);

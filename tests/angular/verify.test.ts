@@ -6,7 +6,11 @@ import tailwind from '@tailwindcss/postcss';
 import postcss from 'postcss';
 import { expect, test } from 'vitest';
 
-test('resolves spacing when the active theme precedes a reference', { timeout: 30_000 }, async t => {
+test.for([
+  { stylesheet: '@import "tailwindcss";\n@import "tailwindcss" reference;', prefix: '' },
+  { stylesheet: '@import "tailwindcss" theme(prefix(tw));', prefix: 'tw' },
+  { stylesheet: '@import "tailwindcss";\n@import "tailwindcss/theme.css" theme(prefix(tw));', prefix: 'tw' },
+])('resolves migrated gap spacing for $stylesheet', { timeout: 30_000 }, async ({ stylesheet, prefix }, t) => {
   const project = mkdtempSync(join(import.meta.dirname, '.migration-'));
   t.onTestFinished(() => rmSync(project, { recursive: true, force: true }));
   const src = join(project, 'src');
@@ -15,13 +19,20 @@ test('resolves spacing when the active theme precedes a reference', { timeout: 3
   const template = join(src, 'card.html');
   writeFileSync(join(project, 'package.json'), '{"dependencies":{"tailwindcss":"^4.0.0"}}');
   writeFileSync(template, '<div fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></div>');
-  writeFileSync(from, '@import "tailwindcss";\n@import "tailwindcss" reference;');
+  writeFileSync(from, stylesheet);
   const cli = resolve(import.meta.dirname, '../../dist/main.js');
   execFileSync(process.execPath, [cli, '--input', project, '--skip-install'], { cwd: project });
-  expect(readFileSync(template, 'utf8')).toContain('gap-2');
+  const token = prefix ? prefix + ':gap-2' : 'gap-2';
+  expect(readFileSync(template, 'utf8')).toContain(token);
   const { css } = await postcss([tailwind({ base: project, optimize: false })]).process(readFileSync(from, 'utf8'), {
     from,
   });
+  if (prefix) {
+    expect(css).toContain('.tw\\:gap-2');
+    expect(css).toContain('gap: calc(var(--tw-spacing) * 2)');
+    expect(css).toContain('--tw-spacing: 0.25rem');
+    return;
+  }
   // The selector alone is insufficient if --spacing is neither defined nor backed by a fallback.
   expect(css).toMatch(/\.gap-2\s*\{\s*gap: calc\(var\(--spacing(?:, 0\.25rem)?\) \* 2\)/);
   expect(css).toMatch(/--spacing: 0\.25rem|var\(--spacing, 0\.25rem\)/);

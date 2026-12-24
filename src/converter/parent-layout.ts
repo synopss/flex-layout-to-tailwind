@@ -48,7 +48,9 @@ function displayMode(parent: Element, attrs: Element['attribs'], names: string[]
     if (/\[flex-(?:direction|flow|wrap):/.test(token)) return 'manual';
     if (/(?:^|:)!?flex-(?:row|col)(?:-reverse)?!?$/.test(name)) directions.add(name);
     if (/(?:^|:)!?flex-(?:wrap|wrap-reverse|nowrap)!?$/.test(name)) wraps.add(name);
-    if (name === 'flex' || name === 'inline-flex') display = 'explicit';
+    // With no layout directive, the child writes display:flex inline even
+    // when an inline-flex class would otherwise shrink the parent to fit.
+    if (name === 'flex' || (explicit && name === 'inline-flex')) display = 'explicit';
     else if (
       token.includes('[display:') ||
       displayUtility.test(name.slice(name.lastIndexOf(':') + 1).replace(/^!|!$/g, ''))
