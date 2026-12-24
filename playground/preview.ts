@@ -1,21 +1,24 @@
 import { isTag } from 'domhandler';
 import { DomUtils } from 'htmlparser2';
 import { loadHtml } from '../src/util/html';
+import { SCREEN_ALIASES } from '../src/util/breakpoint';
 
 // Inject the CLI's actual screen ranges at build time.
 declare const FLTT_SCREENS: Record<string, { min?: string; max?: string }>;
 
 function activeScreens(width: number) {
-  return Object.entries(FLTT_SCREENS)
-    .filter(([, screen]) => width >= parseInt(screen.min ?? '0') && width <= parseInt(screen.max ?? '5000'))
-    .map(([name]) => name);
+  for (const [name, aliases] of Object.entries(SCREEN_ALIASES)) {
+    const screen = FLTT_SCREENS[name];
+    if (width >= parseInt(screen.min ?? '0') && width <= parseInt(screen.max ?? '5000')) return aliases;
+  }
+  return [];
 }
 
 type Attributes = Record<string, string>;
 
 // Interpret a narrow set of layout properties. Never attach a supplied tag,
 // class, URL, event, or style to the page, even in a detached element.
-function layout(attrs: Attributes, screens: string[]) {
+function layout(attrs: Attributes, screens: readonly string[]) {
   let direction = 'row';
   let order = 0;
   let hidden = false;
@@ -29,7 +32,7 @@ function layout(attrs: Attributes, screens: string[]) {
       if (!token.startsWith(prefix)) continue;
       const name = token.slice(prefix.length);
       if (name === 'hidden') hidden = true;
-      if (name === 'block' || name === 'flex') hidden = false;
+      if (['block', 'flex', 'inline-flex', 'grid'].includes(name)) hidden = false;
       if (/^flex-(row|col)(-reverse)?$/.test(name)) direction = name.slice(5).replace('col', 'column');
       if (/^gap-\d+(\.\d+)?$/.test(name)) gap = Number(name.slice(4)) * 4;
       if (/^gap-\[\d+px\]$/.test(name)) gap = parseInt(name.slice(5));

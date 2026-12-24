@@ -1,0 +1,18 @@
+<aside id="responsive">
+  <section id="hidden-layout" fxHide fxLayout.xs="column">hidden</section>
+  <section id="shown-layout" fxHide fxShow.xs fxLayout="column">
+    <span>first</span><span>second</span>
+  </section>
+  <div id="overlap" fxLayout="row" fxLayout.gt-xs="column" fxLayout.md="row">
+    <i>One</i><i>Two</i>
+  </div>
+  <div fxLayout="column">
+    <div id="nested" fxLayoutAlign="center" fxLayout="row"><i>One</i><i>Two</i></div>
+  </div>
+  <div fxLayout="row" fxLayout.xs="column">
+    <div id="offset" fxFlexOffset.xs="8px">text</div>
+  </div>
+  <div id="gap" fxLayout="row" fxLayout.xs="column" fxLayoutGap="10%">
+    <div>1</div><div>2</div>
+  </div>
+</aside>

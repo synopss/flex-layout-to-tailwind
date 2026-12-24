@@ -1,7 +1,9 @@
 import type { Element } from 'domhandler';
-import { FLEX_LAYOUT_BREAKPOINTS } from '../util/breakpoint';
-import { FlexLayoutAttribute, groupDirectives } from '../util/flex-layout';
-import { convertFxHideToTailwind, convertFxShowToTailwind } from './extended/show-hide';
+import { classesWithBreakpoint, flexLayoutAttribute, FLEX_LAYOUT_BREAKPOINTS } from '../util/breakpoint';
+import { DirectiveGroup, FLEX_LAYOUT_ATTRIBUTES } from '../util/flex-layout';
+import { addClasses } from '../util/html';
+import { resolveGroups } from './responsive';
+import { convertDisplay } from './extended/show-hide';
 import { convertFxFlexAlignToTailwind } from './flex/flex-align/flex-align';
 import { convertFxFlexFillToTailwind } from './flex/flex-fill/flex-fill';
 import { convertFxFlexOffsetToTailwind } from './flex/flex-offset/flex-offset';
@@ -10,40 +12,45 @@ import { convertFxFlexToTailwind } from './flex/flex/flex';
 import { convertFxLayoutAlignToTailwind } from './flex/layout-align/layout-align';
 import { convertFxLayoutGapToTailwind } from './flex/layout-gap/layout-gap';
 import { convertFxLayoutToTailwind } from './flex/layout/layout';
-import { convertGrid } from './grid';
+import { gridClasses } from './grid';
 import { isLiteral } from './literals';
+
+function literals(group: DirectiveGroup): DirectiveGroup {
+  const valid = { ...group };
+  for (const name of FLEX_LAYOUT_ATTRIBUTES) {
+    const value = group[name];
+    if (value === undefined || isLiteral(name, value)) continue;
+    delete valid[name];
+    if (name === 'fxGrow' || name === 'fxShrink') delete valid.fxFlex;
+    if (name === 'fxLayout') delete valid.fxLayoutGap;
+  }
+  return valid;
+}
 
 export function convertFile(elements: Element[]): void {
   for (const element of elements) {
-    // Snapshot before converters remove attributes. Always emit base classes first.
-    const groups = groupDirectives(element.attribs);
-    if (!groups.size) continue;
-    const base = groups.get(undefined);
+    const resolved = resolveGroups(element);
+    if (!resolved) continue;
+    const { groups, directions } = resolved;
+    const original = groups.get(undefined) ?? {};
+    const base = literals(original);
 
     for (const breakpoint of [undefined, ...FLEX_LAYOUT_BREAKPOINTS]) {
-      const group = groups.get(breakpoint);
-      if (!group) continue;
+      const raw = groups.get(breakpoint);
+      if (!raw && !directions.has(breakpoint)) continue;
+      const group = breakpoint ? literals(raw ?? {}) : base;
+      const { fxLayoutAlign, fxLayout, fxFlex, fxFlexOrder, fxFlexAlign, fxFlexOffset } = group;
+      if (raw?.fxLayout === undefined && original.fxLayout !== undefined && base.fxLayout === undefined) {
+        delete group.fxLayoutGap;
+      }
 
-      const valid = (name: FlexLayoutAttribute) => {
-        const value = group[name];
-        return value === undefined || isLiteral(name, value);
-      };
-      const { fxLayoutAlign, fxLayout, fxLayoutGap, fxFlex, fxFlexOrder, fxFlexAlign, fxFlexOffset, fxHide, fxShow } =
-        group;
-
-      if (fxLayoutAlign !== undefined && valid('fxLayoutAlign')) {
-        convertFxLayoutAlignToTailwind(element, fxLayoutAlign, breakpoint);
-      }
-      if (fxLayout !== undefined && valid('fxLayout')) {
-        convertFxLayoutToTailwind(element, fxLayout, breakpoint);
-      }
-      const layout = fxLayout ?? base?.fxLayout ?? '';
-      if (fxLayoutGap !== undefined && valid('fxLayoutGap') && isLiteral('fxLayout', layout)) {
-        convertFxLayoutGapToTailwind(element, layout, fxLayoutGap, breakpoint);
-      }
-      if (fxFlex !== undefined && valid('fxFlex')) {
-        const grow = group.fxGrow ?? base?.fxGrow;
-        const shrink = group.fxShrink ?? base?.fxShrink;
+      convertDisplay(element, group, base, breakpoint);
+      if (fxLayoutAlign !== undefined) convertFxLayoutAlignToTailwind(element, fxLayoutAlign, breakpoint);
+      if (fxLayout !== undefined) convertFxLayoutToTailwind(element, fxLayout, breakpoint);
+      if (raw?.fxLayoutGap === group.fxLayoutGap) convertFxLayoutGapToTailwind(element, group, base, breakpoint);
+      if (fxFlex !== undefined) {
+        const grow = group.fxGrow ?? original.fxGrow;
+        const shrink = group.fxShrink ?? original.fxShrink;
         if (
           (grow === undefined || isLiteral('fxGrow', grow)) &&
           (shrink === undefined || isLiteral('fxShrink', shrink))
@@ -51,27 +58,26 @@ export function convertFile(elements: Element[]): void {
           convertFxFlexToTailwind(element, fxFlex, grow ?? '', shrink ?? '', breakpoint);
         }
       }
-      if ((group.fxFill !== undefined || group.fxFlexFill !== undefined) && valid('fxFill') && valid('fxFlexFill')) {
+      if (
+        (group.fxFill !== undefined || group.fxFlexFill !== undefined) &&
+        raw?.fxFill === group.fxFill &&
+        raw?.fxFlexFill === group.fxFlexFill
+      ) {
         convertFxFlexFillToTailwind(element);
       }
-      if (fxFlexOrder !== undefined && valid('fxFlexOrder')) {
-        convertFxFlexOrderToTailwind(element, fxFlexOrder, breakpoint);
-      }
-      if (fxFlexAlign !== undefined && valid('fxFlexAlign')) {
-        convertFxFlexAlignToTailwind(element, fxFlexAlign, breakpoint);
-      }
-      if (fxFlexOffset !== undefined && valid('fxFlexOffset')) {
-        convertFxFlexOffsetToTailwind(element, fxFlexOffset, breakpoint);
+      if (fxFlexOrder !== undefined) convertFxFlexOrderToTailwind(element, fxFlexOrder, breakpoint);
+      if (fxFlexAlign !== undefined) convertFxFlexAlignToTailwind(element, fxFlexAlign, breakpoint);
+      if (raw?.fxFlexOffset === fxFlexOffset) {
+        convertFxFlexOffsetToTailwind(element, breakpoint, directions, fxFlexOffset, base.fxFlexOffset);
       }
       for (const name of ['gdColumns', 'gdRows', 'gdGap'] as const) {
         const value = group[name];
-        if (value !== undefined) convertGrid(element, name, value, breakpoint);
-      }
-      if (fxHide !== undefined && valid('fxHide')) {
-        convertFxHideToTailwind(element, fxHide, breakpoint);
-      }
-      if (fxShow !== undefined && valid('fxShow')) {
-        convertFxShowToTailwind(element, fxShow, breakpoint);
+        if (value === undefined) continue;
+        const classes = gridClasses(name, value);
+        if (classes) {
+          addClasses(element, classesWithBreakpoint(classes, breakpoint));
+          delete element.attribs[flexLayoutAttribute(name, breakpoint)];
+        }
       }
     }
   }

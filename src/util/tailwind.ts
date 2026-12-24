@@ -4,9 +4,7 @@ const TAILWIND_DEFAULT_SPACING_VALUES = [
 ];
 const TAILWIND_DEFAULT_DENOMINATOR = [2, 3, 4, 5, 6, 12];
 export const TAILWIND_LAYOUT_VALUES = ['flex-row', 'flex-col', 'flex-row-reverse', 'flex-col-reverse'];
-export const TAILWIND_ROW_VALUES = ['flex-row', 'flex-row-reverse'];
 export const TAILWIND_COLUMN_VALUES = ['flex-col', 'flex-col-reverse'];
-export const TAILWIND_FLEX_VALUES = ['flex', 'inline-flex'];
 
 export function isArbitraryValue(value: string): boolean {
   return !!RegExp(/^\d+(\.\d+)?(px|em|rem|%|vw|vh|vmin|vmax)$/).exec(value);

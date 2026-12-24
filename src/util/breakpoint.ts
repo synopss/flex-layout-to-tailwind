@@ -38,3 +38,12 @@ export function classesWithBreakpoint(classes: string, breakpoint: Breakpoint | 
 export function flexLayoutAttribute(attribute: FlexLayoutAttribute, breakpoint: Breakpoint | undefined) {
   return breakpoint ? `${attribute}.${breakpoint}` : attribute;
 }
+
+// Angular Flex-Layout media priorities, lowest first. The exact screen wins.
+export const SCREEN_ALIASES = {
+  xs: ['lt-xl', 'lt-lg', 'lt-md', 'lt-sm', 'xs'],
+  sm: ['gt-xs', 'lt-xl', 'lt-lg', 'lt-md', 'sm'],
+  md: ['gt-xs', 'gt-sm', 'lt-xl', 'lt-lg', 'md'],
+  lg: ['gt-xs', 'gt-sm', 'gt-md', 'lt-xl', 'lg'],
+  xl: ['gt-xs', 'gt-sm', 'gt-md', 'gt-lg', 'xl'],
+} as const satisfies Record<string, readonly Breakpoint[]>;

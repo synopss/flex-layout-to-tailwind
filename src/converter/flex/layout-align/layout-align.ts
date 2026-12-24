@@ -1,12 +1,6 @@
-import { type Element } from 'domhandler';
-import { addClasses, parentClasses } from '../../../util/html';
+import type { Element } from 'domhandler';
+import { addClasses } from '../../../util/html';
 import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
-import {
-  TAILWIND_COLUMN_VALUES,
-  TAILWIND_FLEX_VALUES,
-  TAILWIND_LAYOUT_VALUES,
-  TAILWIND_ROW_VALUES,
-} from '../../../util/tailwind';
 
 export function convertFxLayoutAlignToTailwind(
   element: Element,
@@ -14,9 +8,7 @@ export function convertFxLayoutAlignToTailwind(
   breakpoint: Breakpoint | undefined,
 ): void {
   const { mainAxis, crossAxis } = validateFxLayoutAlignValue(value);
-  const [flex, direction, dimension] = validateParent(element);
-
-  addClasses(element, classesWithBreakpoint(`${flex} ${direction} ${mainAxis} ${crossAxis} ${dimension}`, breakpoint));
+  addClasses(element, classesWithBreakpoint(`${mainAxis} ${crossAxis}`, breakpoint));
   delete element.attribs[flexLayoutAttribute('fxLayoutAlign', breakpoint)];
 }
 
@@ -82,20 +74,4 @@ function validateCrossAxis(value: string): string {
       value = 'content-stretch items-stretch';
   }
   return value;
-}
-
-function validateParent(element: Element): [string, string, string] {
-  const parent = parentClasses(element);
-
-  const flex = parent.find(x => TAILWIND_FLEX_VALUES.includes(x)) ?? 'flex';
-  const direction = parent.find(x => TAILWIND_LAYOUT_VALUES.includes(x)) ?? '';
-  let dimension = '';
-
-  if (parent.some(x => TAILWIND_ROW_VALUES.includes(x))) {
-    dimension = 'h-full';
-  } else if (parent.some(x => TAILWIND_COLUMN_VALUES.includes(x))) {
-    dimension = 'w-full';
-  }
-
-  return [flex, direction, dimension];
 }

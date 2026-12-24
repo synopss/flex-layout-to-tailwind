@@ -8,34 +8,45 @@ export interface Change {
 }
 
 // Every planned path comes from a directory entry or a fixed setup filename.
-export function readOptional(root: string, file: string): string | undefined {
-  const path = join(root, file);
+function readRegularFile(path: string) {
   const stat = lstatSync(path, { throwIfNoEntry: false });
   if (!stat) return undefined;
   if (!stat.isFile() || stat.nlink > 1) throw new Error(`Expected a regular, unlinked file at ${path}`);
-  return readFileSync(path, 'utf8');
+  return readFileSync(path);
+}
+
+export function readOptional(root: string, file: string): string | undefined {
+  return readRegularFile(join(root, file))?.toString('utf8');
 }
 
 export function applyChanges(root: string, changes: Change[], install?: () => void) {
-  const undo: Array<() => void> = [];
+  const undo: Change[] = [];
   try {
-    for (const { file, before, after } of changes) {
+    for (const change of changes) {
+      const { file, before, after } = change;
       if (readOptional(root, file) !== before) throw new Error(`File changed during migration: ${file}`);
       const path = join(root, file);
       if (before === undefined) {
         writeFileSync(path, after, { flag: 'wx' });
-        undo.push(() => unlinkSync(path));
+        undo.push(change);
       } else {
-        undo.push(() => writeFileSync(path, before));
+        undo.push(change);
         writeFileSync(path, after);
       }
     }
     install?.();
   } catch (error) {
     const failures: string[] = [];
-    for (const restore of undo.reverse()) {
+    for (const { file, before, after } of undo.reverse()) {
       try {
-        restore();
+        const path = join(root, file);
+        // An installer or editor may have changed the file since we wrote it.
+        if (!readRegularFile(path)?.equals(Buffer.from(after))) {
+          failures.push(`${file} changed or disappeared after migration`);
+          continue;
+        }
+        if (before === undefined) unlinkSync(path);
+        else writeFileSync(path, before);
       } catch (err) {
         failures.push(String(err));
       }

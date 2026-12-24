@@ -1,6 +1,3 @@
-import { type Element } from 'domhandler';
-import { addClasses } from '../util/html';
-import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../util/breakpoint';
 import { isArbitraryValue, toTailwindValue } from '../util/tailwind';
 
 type GridDirective = 'gdColumns' | 'gdRows' | 'gdGap';
@@ -28,7 +25,7 @@ function gapClasses(value: string): string | undefined {
   return column ? `gap-y-${row} gap-x-${column}` : `gap-${row}`;
 }
 
-export function convertGrid(element: Element, name: GridDirective, value: string, breakpoint: Breakpoint | undefined) {
+export function gridClasses(name: GridDirective, value: string) {
   let classes;
   if (name === 'gdGap') {
     classes = gapClasses(value);
@@ -36,8 +33,5 @@ export function convertGrid(element: Element, name: GridDirective, value: string
     const tracks = trackList(value);
     if (tracks) classes = `grid-${name === 'gdColumns' ? 'cols' : 'rows'}-[${tracks}]`;
   }
-  if (classes) {
-    addClasses(element, classesWithBreakpoint(`grid ${classes}`, breakpoint));
-    delete element.attribs[flexLayoutAttribute(name, breakpoint)];
-  }
+  return classes;
 }

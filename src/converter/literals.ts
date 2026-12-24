@@ -1,3 +1,4 @@
+import { gridClasses } from './grid';
 import { FlexLayoutAttribute } from '../util/flex-layout';
 import { isArbitraryValue } from '../util/tailwind';
 
@@ -51,8 +52,9 @@ export function isLiteral(name: FlexLayoutAttribute, value: string): boolean {
     case 'fxHide':
     case 'fxShow':
       return !value || value === 'false' || value === 'true';
-    default:
-      // Grid track lists and gaps are validated by the grid converter.
-      return true;
+    case 'gdColumns':
+    case 'gdRows':
+    case 'gdGap':
+      return !!gridClasses(name, value);
   }
 }

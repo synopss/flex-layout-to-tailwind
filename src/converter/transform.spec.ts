@@ -1,6 +1,20 @@
 import { transformTemplate } from './transform';
 
 describe('template source preservation', () => {
+  it.each([
+    '@let message = "<i fxHide>example</i>";',
+    String.raw`@let message = 'it\'s; <i fxHide>example</i>';`,
+    String.raw`@let message = "a\\" + "\"; <i fxHide>example</i>";`,
+    '@let $message2 = `a; <i fxHide>example</i>`;',
+    '@let message =\n  left<right ? "<i fxHide>example</i>" : "<b [fxFlex]>other</b>";',
+    '@let first = "{{ <i fxHide>"; @let message = "</i>";',
+  ])('preserves @let values and still migrates adjacent elements in %s', declaration => {
+    const input = `<b fxHide></b>${declaration}<p fxFlex>{{ message }}</p>`;
+    const expected = `<b class="hidden"></b>${declaration}<p class="flex-1">{{ message }}</p>`;
+    expect(transformTemplate(input)).toEqual({ html: expected, warnings: [] });
+    expect(transformTemplate(expected)).toEqual({ html: expected, warnings: [] });
+  });
+
   it('only edits relevant attributes, preserving Angular syntax, whitespace and entities', () => {
     const input = `@if (left<right) {\r\n  <my-Card
     #ref

@@ -26,7 +26,7 @@ describe('responsive directives', () => {
       '<div fxLayoutGap.sm="5%" fxLayoutGap.xs="8%" fxLayout="column" fxLayout.xs="row" fxLayoutGap="10%"></div>',
     );
     expect(html).toBe(
-      '<div class="flex flex-col space-y-[10%] xs:flex xs:flex-row xs:space-x-[8%] sm:flex sm:space-y-[5%]"></div>',
+      '<div class="flex flex-col space-y-[10%] xs:flex xs:flex-row xs:space-y-0 xs:space-x-[8%] sm:flex sm:space-y-[5%]"></div>',
     );
   });
 
@@ -37,5 +37,64 @@ describe('responsive directives', () => {
     expect(html).toBe(
       '<div class="grow basis-full sm:hidden md:grow-[2] md:basis-1/2 lg:hidden" fxHide="condition"></div>',
     );
+  });
+});
+
+describe('responsive layout interactions', () => {
+  it.each([
+    ['fxHide fxLayout.xs="column"', 'hidden xs:hidden xs:flex-col'],
+    ['fxLayout="column" fxHide fxShow.xs', 'hidden flex-col xs:flex'],
+    ['fxShow.xs fxHide fxLayout="row inline"', 'hidden flex-row xs:inline-flex'],
+    ['fxHide fxHide.sm="false" gdColumns="1fr"', 'hidden grid-cols-[1fr] sm:grid'],
+    [
+      'fxLayout="row" fxLayoutGap="10%" fxLayout.xs="column"',
+      'flex flex-row space-x-[10%] xs:flex xs:flex-col xs:space-x-0 xs:space-y-[10%]',
+    ],
+    ['fxLayoutGap="10%" fxLayoutGap.xs="8px"', 'flex space-x-[10%] xs:flex xs:space-x-0 xs:gap-2'],
+    ['fxLayoutGap="8px" fxLayoutGap.xs="10%"', 'flex gap-2 xs:flex xs:gap-0 xs:space-x-[10%]'],
+  ])('emits compatible classes for %s', (attributes, classes) => {
+    const result = transformTemplate(`<section ${attributes}></section>`);
+    expect(result).toEqual({ html: `<section class="${classes}"></section>`, warnings: [] });
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it.each([
+    'fxLayout="row" fxLayout.gt-xs="column" fxLayout.md="row"',
+    'fxLayout.md="row" fxLayout.gt-xs="column" fxLayout="row"',
+  ])('resolves aliases without relying on CSS rule order for %s', attributes => {
+    const result = transformTemplate(`<div class="card" ${attributes}></div>`);
+    expect(result.html).toBe(
+      '<div class="card flex flex-row sm:flex sm:flex-col md:flex md:flex-row lg:flex lg:flex-col xl:flex xl:flex-col"></div>',
+    );
+    expect(result.warnings).toEqual([]);
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it('resolves the most specific active visibility input and carries through the base layout', () => {
+    const result = transformTemplate('<div fxLayout="row" fxHide.gt-xs fxShow.lt-lg fxHide.sm></div>');
+    expect(result.html).toBe('<div class="flex flex-row xs:flex sm:hidden md:flex lg:hidden xl:hidden"></div>');
+  });
+
+  it('leaves ambiguous aliases in the template for manual migration', () => {
+    const input = '<div fxLayout.gt-xs="column" fxLayout.md="{{ direction }}"></div>';
+    const result = transformTemplate(input);
+    expect(result.html).toBe(input);
+    expect(result.warnings).toHaveLength(2);
+  });
+
+  it('keeps the child layout independent of its parent while moving inherited offsets to the active axis', () => {
+    const result = transformTemplate(
+      '<div fxLayout="column" fxLayout.xs="row"><i fxLayoutAlign="center" fxLayout="row" fxFlexOffset="8px"></i></div>',
+    );
+    expect(result.html).toBe(
+      '<div class="flex flex-col xs:flex xs:flex-row"><i class="flex justify-center content-stretch items-stretch flex-row mt-2 xs:mt-0 xs:ml-2"></i></div>',
+    );
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it('resolves an offset against the parent direction across overlapping ranges', () => {
+    const result = transformTemplate('<div fxLayout.gt-xs="column"><span fxFlexOffset.lt-lg="8px"></span></div>');
+    expect(result.html).toContain('<span class="xs:ml-2 sm:mt-2 md:mt-2">');
+    expect(transformTemplate(result.html)).toEqual(result);
   });
 });

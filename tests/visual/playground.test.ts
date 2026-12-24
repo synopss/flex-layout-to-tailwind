@@ -45,6 +45,12 @@ test('playground copies migrated HTML and compares responsive layouts', { timeou
   expect(await directions()).toEqual(['row', 'row']);
   await page.getByRole('button', { name: 'Phone' }).click();
   expect(await directions()).toEqual(['column', 'column']);
+  await page.fill('#input', '<div fxLayout.gt-xs="column" fxLayout.md="row"><i>A</i><i>B</i></div>');
+  await page.fill('#width', '1024');
+  expect(await directions()).toEqual(['row', 'row']);
+  await page.fill('#width', '1280');
+  expect(await directions()).toEqual(['column', 'column']);
+  await page.getByRole('button', { name: 'Phone' }).click();
   await page.selectOption('#example', 'visibility');
   expect(await page.locator('#after').innerText()).not.toContain('Projects');
   await page.getByRole('button', { name: 'Tablet' }).click();

@@ -2,7 +2,7 @@
 
 FLTT converts Angular Flex-Layout directives in HTML templates into Tailwind CSS utilities. For example, `<div fxLayout="row" fxLayout.xs="column">` becomes `<div class="flex flex-row xs:flex xs:flex-col">`. The generated Tailwind configuration defines `xs` as a screen up to 599 px wide.
 
-**Start with a dry run on a recoverable copy.** Review warnings, Angular imports and the resulting layout before removing Flex-Layout. See the [migration rules](docs/MIGRATION_RULES.md) and [file and installation precautions](docs/SECURITY.md).
+**Start with a dry run on a recoverable copy.** Review warnings, Angular imports and the resulting layout before removing Flex-Layout. If an install fails, FLTT preserves files edited since the migration wrote them and reports any incomplete rollback. See the [migration rules](docs/MIGRATION_RULES.md) and [file and installation precautions](docs/SECURITY.md).
 
 ## Try the current checkout
 
@@ -51,7 +51,7 @@ For tests, browser checks, benchmarks and automation, see [Contributing](CONTRIB
 
 Flex-Layout has two APIs: a static and a responsive one. The first one is used to handle fixed values, the second one adds breakpoints to handle responsiveness.
 
-The following tables show the directive families covered by the CLI. See the [migration rules](docs/MIGRATION_RULES.md) for examples and breakpoint ranges.
+Visibility follows the active layout, and overlapping aliases resolve by Flex-Layout priority. The following tables show the directive families covered by the CLI. See the [migration rules](docs/MIGRATION_RULES.md) for examples and breakpoint ranges.
 
 ### API for DOM containers
 

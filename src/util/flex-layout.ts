@@ -32,8 +32,11 @@ for (const name of FLEX_LAYOUT_ATTRIBUTES) {
   }
 }
 
+export type DirectiveGroup = Partial<Record<FlexLayoutAttribute, string>>;
+export type DirectiveGroups = Map<Breakpoint | undefined, DirectiveGroup>;
+
 export function groupDirectives(attributes: Record<string, string>) {
-  const groups = new Map<Breakpoint | undefined, Partial<Record<FlexLayoutAttribute, string>>>();
+  const groups: DirectiveGroups = new Map();
   for (const [attribute, value] of Object.entries(attributes)) {
     const directive = directives.get(attribute);
     if (!directive) continue;

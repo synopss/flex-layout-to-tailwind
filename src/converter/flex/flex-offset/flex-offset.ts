@@ -1,35 +1,25 @@
-import { type Element } from 'domhandler';
-import { addClasses, parentClasses } from '../../../util/html';
-import { Breakpoint, classWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
+import type { Element } from 'domhandler';
+import { addClasses } from '../../../util/html';
+import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
 import { TAILWIND_COLUMN_VALUES, toTailwindValue } from '../../../util/tailwind';
+
+function margin(direction?: string) {
+  return direction && TAILWIND_COLUMN_VALUES.includes(direction) ? 'mt' : 'ml';
+}
 
 export function convertFxFlexOffsetToTailwind(
   element: Element,
-  value: string,
   breakpoint: Breakpoint | undefined,
+  directions: Map<Breakpoint | undefined, string>,
+  offset?: string,
+  base?: string,
 ): void {
-  const classValue = validateFxFlexOffsetValue(value);
-  const marginPrefix = validateParent(element);
-
-  addClasses(element, classWithBreakpoint(`${marginPrefix}-${classValue}`, breakpoint));
+  const initial = margin(directions.get(undefined));
+  const active = margin(directions.get(breakpoint) ?? directions.get(undefined));
+  if (offset === undefined && (base === undefined || active === initial)) return;
+  const value = offset ?? base ?? '';
+  const size = value ? toTailwindValue(/\d$/.test(value) ? value + '%' : value) : '0';
+  const reset = base !== undefined && initial !== active ? initial + '-0' : '';
+  addClasses(element, classesWithBreakpoint(`${reset} ${active}-${size}`, breakpoint));
   delete element.attribs[flexLayoutAttribute('fxFlexOffset', breakpoint)];
-}
-
-function validateFxFlexOffsetValue(value: string): string {
-  value = value?.toLowerCase() ?? '';
-  if (!value) {
-    return '0';
-  }
-  if (/\d$/.test(value)) {
-    value += '%';
-  }
-  return toTailwindValue(value);
-}
-
-function validateParent(element: Element): string {
-  const parent = parentClasses(element);
-  if (parent.some(x => TAILWIND_COLUMN_VALUES.includes(x))) {
-    return 'mt';
-  }
-  return 'ml';
 }

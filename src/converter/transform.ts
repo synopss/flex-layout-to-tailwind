@@ -2,12 +2,17 @@ import type { Element } from 'domhandler';
 import { loadHtml, templateElements } from '../util/html';
 import { convertFile } from './converter';
 
-// Keep offsets aligned with the source while shielding Angular expressions
-// such as "{{ a<b }}" and "@if (count<max) {" from the HTML tokenizer.
+// Only an unquoted semicolon terminates @let. Consume escaped characters as
+// pairs inside each string so \" and \\ cannot move the closing boundary.
+const letDeclaration = /@let\s+[a-zA-Z_$][\w$]*\s*=(?:[^;"'`]|"(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)*;/;
+const interpolation = /\{\{.*?\}\}/;
+const block = /@(?:if|for|switch|case|defer)\s*\([^{}]*?\)\s*\{/;
+const expressions = new RegExp([letDeclaration, interpolation, block].map(pattern => pattern.source).join('|'), 'gs');
+
+// Match in one pass so delimiters inside a declaration cannot start another
+// expression. Replacing only '<' keeps every edit aligned with the source.
 function maskExpressions(html: string): string {
-  return html.replace(/\{\{[\s\S]*?\}\}|@(?:if|for|switch|case|defer)\s*\([^{}]*?\)\s*\{/g, expression =>
-    expression.replace(/</g, ' '),
-  );
+  return html.replace(expressions, expression => expression.replace(/</g, ' '));
 }
 
 const directive = /^(?:\[|bind-)?(?:(?:fx|gd)[A-Z][\w-]*(?:\.[\w-]+)*|(?:ngClass|ngStyle|imgSrc)\.[\w-]+)\]?$/;

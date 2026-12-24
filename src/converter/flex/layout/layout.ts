@@ -6,9 +6,9 @@ export const LAYOUT_VALUES = ['row', 'column', 'row-reverse', 'column-reverse'];
 export const INLINE = 'inline';
 
 export function convertFxLayoutToTailwind(element: Element, value: string, breakpoint: Breakpoint | undefined): void {
-  const { direction, wrap, flex } = validateFxLayoutValue(value);
+  const { direction, wrap } = validateFxLayoutValue(value);
 
-  addClasses(element, classesWithBreakpoint(`${flex} ${direction} ${wrap}`, breakpoint));
+  addClasses(element, classesWithBreakpoint(`${direction} ${wrap}`, breakpoint));
   delete element.attribs[flexLayoutAttribute('fxLayout', breakpoint)];
 }
 

@@ -1,64 +1,41 @@
 import { type Element, isTag } from 'domhandler';
 import { addClasses } from '../../../util/html';
 import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
-import { isArbitraryValue, TAILWIND_COLUMN_VALUES, TAILWIND_ROW_VALUES, toTailwindValue } from '../../../util/tailwind';
+import { TAILWIND_COLUMN_VALUES, toTailwindValue } from '../../../util/tailwind';
 import { validateFxLayoutValue } from '../layout/layout';
+import type { DirectiveGroup } from '../../../util/flex-layout';
+
+function spacing(value: string, layout = '') {
+  if (!value.endsWith('%')) return 'gap';
+  const { direction } = validateFxLayoutValue(layout);
+  return TAILWIND_COLUMN_VALUES.includes(direction) ? 'space-y' : 'space-x';
+}
 
 export function convertFxLayoutGapToTailwind(
   element: Element,
-  fxLayout: string,
-  value: string,
-  breakpoint: Breakpoint | undefined,
+  group: DirectiveGroup,
+  base: DirectiveGroup,
+  breakpoint?: Breakpoint,
 ): void {
-  const { direction, flex } = validateFxLayoutValue(fxLayout);
-  const { gap, child } = validateFxLayoutGapValue(value, direction);
-
-  addClasses(element, classesWithBreakpoint(`${flex} ${gap}`, breakpoint));
-  delete element.attribs[flexLayoutAttribute('fxLayoutGap', breakpoint)];
-  if (child) {
-    for (const node of element.children) {
-      if (isTag(node)) addClasses(node, classesWithBreakpoint(child, breakpoint));
-    }
-  }
-}
-
-function validateFxLayoutGapValue(value: string, direction: string) {
-  value = value?.toLowerCase() ?? '';
-  const [gap, grid] = value.split(' ');
-
-  return validateGap(gap, direction, grid);
-}
-
-function validateGap(value: string, direction: string, grid: string) {
-  const tailwindValue = toTailwindValue(value);
-
-  const isPercent = value.endsWith('%');
-  let gap: string;
-
+  if (group.fxLayoutGap !== undefined) delete element.attribs[flexLayoutAttribute('fxLayoutGap', breakpoint)];
+  const value = group.fxLayoutGap ?? base.fxLayoutGap;
+  if (!value) return;
+  const [size, grid] = value.split(' ');
+  const amount = toTailwindValue(size);
+  const classes = (tokens: string) => classesWithBreakpoint(tokens, breakpoint);
   if (grid) {
-    gap = `-mr-${tailwindValue} -mb-${tailwindValue}`;
-  } else if (isPercent) {
-    gap = validatePercentGap(tailwindValue, direction);
-  } else if (isArbitraryValue(value) || value === '0') {
-    gap = `gap-${tailwindValue}`;
+    if (group.fxLayoutGap === undefined) return;
+    addClasses(element, classes(`-mr-${amount} -mb-${amount}`));
+    for (const node of element.children) {
+      if (isTag(node)) addClasses(node, classes(`pr-${amount} pb-${amount}`));
+    }
   } else {
-    gap = '';
+    // Percentage margins use the container's width even in a column. A CSS
+    // gap would resolve against height instead. Clear any inherited old axis.
+    const active = spacing(size, group.fxLayout ?? base.fxLayout);
+    const initial = base.fxLayoutGap && spacing(base.fxLayoutGap, base.fxLayout);
+    const reset = initial && initial !== active ? initial + '-0' : '';
+    if (group.fxLayoutGap === undefined && !reset) return;
+    addClasses(element, classes(`${reset} ${active}-${amount}`));
   }
-
-  return {
-    gap,
-    child: grid ? `pr-${tailwindValue} pb-${tailwindValue}` : '',
-  };
-}
-
-function validatePercentGap(value: string, direction: string): string {
-  let axis: string;
-  if (TAILWIND_COLUMN_VALUES.includes(direction)) {
-    axis = 'y';
-  } else if (TAILWIND_ROW_VALUES.includes(direction)) {
-    axis = 'x';
-  } else {
-    return '';
-  }
-  return `space-${axis}-${value}`;
 }

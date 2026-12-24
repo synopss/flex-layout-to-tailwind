@@ -22,6 +22,7 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   });
 
   const html = readFileSync(join(src, 'card.html'), 'utf8');
+  expect(html).toContain('@let message = "<i fxHide>example</i>";');
   expect(html).not.toMatch(/\bfxLayout\b/i);
   expect(html).toContain('[title]="label"');
   expect(html).toContain('{{ label }}');
@@ -39,5 +40,10 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   expect(css).toContain('.flex-row');
   expect(css).toContain('.xs\\:flex-col');
   expect(css).toContain('599px');
+  // A broad gt-xs rule emitted after md would override the explicit row.
+  expect(css).toContain('.sm\\:flex-col');
+  expect(css).toContain('.md\\:flex-row');
+  expect(css).toContain('.lg\\:flex-col');
+  expect(css).not.toContain('.gt-xs\\:flex-col');
   expect(css).toContain('color: black');
 });
