@@ -1,121 +1,74 @@
-import { type Element } from 'domhandler';
+import type { Element } from 'domhandler';
 import { addClasses } from '../../../util/html';
 import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
-import { toTailwindValue } from '../../../util/tailwind';
+import type { DirectiveGroup } from '../../../util/flex-layout';
+import { TAILWIND_COLUMN_VALUES } from '../../../util/tailwind';
+import type { ParentLayout, ParentLayouts } from '../../responsive';
+
+type Size = { flex: string; axis: 'w' | 'h'; min?: string; max?: string };
+
+function factor(name: 'grow' | 'shrink', value: number) {
+  if (value === 1) return name;
+  return value === 0 ? `${name}-0` : `${name}-[${value}]`;
+}
+
+function size(value: string, group: DirectiveGroup, layout: ParentLayout): Size {
+  const axis = TAILWIND_COLUMN_VALUES.includes(layout.direction ?? '') ? 'h' : 'w';
+  const parts = value.split(' ');
+  let grow = Number(parts.length === 3 ? parts[0] : group.fxGrow ?? 1);
+  let shrink = Number(parts.length === 3 ? parts[1] : group.fxShrink ?? 1);
+  let basis = parts[2] ?? value;
+  if (basis === 'initial' || basis === 'nogrow' || basis === 'none') grow = 0;
+  if (basis === 'noshrink' || basis === 'none') shrink = 0;
+  if (['initial', 'nogrow', 'noshrink', 'none'].includes(basis)) basis = 'auto';
+  const factors = `${factor('grow', grow)} ${factor('shrink', shrink)}`;
+  if (basis === 'auto') {
+    if (grow === 1 && shrink === 1) return { axis, flex: 'flex-auto' };
+    if (grow === 0 && shrink === 1) return { axis, flex: 'flex-initial' };
+    if (grow === 0 && shrink === 0) return { axis, flex: 'flex-none' };
+    return { axis, flex: `${factors} basis-auto` };
+  }
+
+  if (basis === 'grow') basis = '100%';
+  if (/\d$/.test(basis)) basis += '%';
+  if (!basis || basis === '0%' || basis === '0px') {
+    const shorthand = grow === 1 && shrink === 1 && (basis || (!group.fxGrow && !group.fxShrink));
+    return { axis, flex: shorthand ? 'flex-1' : `${factors} basis-0` };
+  }
+
+  // Flex-Layout caps percentage items on the main axis. In a wrapping
+  // container it also uses that cap as the starting size for line breaking.
+  const fixed = !grow && !shrink;
+  const percent = basis.endsWith('%');
+  const min = fixed || (!percent && grow) ? basis : undefined;
+  const max = fixed || shrink ? basis : undefined;
+  const full = basis === '100%' || (percent && max && !layout.wrap);
+  return { axis, flex: `${factors} basis-${full ? 'full' : `[${basis}]`}`, min, max };
+}
 
 export function convertFxFlexToTailwind(
   element: Element,
-  value: string,
-  fxGrow: string,
-  fxShrink: string,
+  group: DirectiveGroup,
+  base: DirectiveGroup,
   breakpoint: Breakpoint | undefined,
+  layouts: ParentLayouts,
 ): void {
-  if (!value && !(fxGrow || fxShrink)) {
-    updateElement(element, 'flex-1', breakpoint);
-    return;
+  const value = group.fxFlex ?? base.fxFlex;
+  if (value === undefined || (group.fxFlex === undefined && !layouts.has(breakpoint))) return;
+  const parent = layouts.get(undefined) ?? {};
+  const initial = breakpoint && base.fxFlex !== undefined ? size(base.fxFlex, base, parent) : undefined;
+  const active = size(value, { ...base, ...group }, { ...parent, ...layouts.get(breakpoint) });
+  const classes = [active.flex];
+  if (initial?.min && (!active.min || initial.axis !== active.axis)) classes.push(`min-${initial.axis}-[auto]`);
+  if (initial?.max && (!active.max || initial.axis !== active.axis)) classes.push(`max-${initial.axis}-none`);
+  if (active.min) classes.push(`min-${active.axis}-[${active.min}]`);
+  if (active.max) classes.push(`max-${active.axis}-[${active.max}]`);
+  if ((active.min || active.max) && !initial?.min && !initial?.max) classes.push('box-border');
+  addClasses(element, classesWithBreakpoint(classes.join(' '), breakpoint));
+  for (const name of ['fxFlex', 'fxGrow', 'fxShrink'] as const) {
+    delete element.attribs[flexLayoutAttribute(name, breakpoint)];
   }
-
-  if (value === '1 1 0%') {
-    updateElement(element, 'flex-1', breakpoint);
-    return;
-  }
-
-  if (value === '1 1 auto' || (value === 'auto' && !(fxGrow || fxShrink))) {
-    updateElement(element, 'flex-auto', breakpoint);
-    return;
-  }
-
-  if (value === '0 1 auto' || value === 'initial' || value === 'nogrow') {
-    updateElement(element, 'flex-initial', breakpoint);
-    return;
-  }
-
-  if (value === '0 0 auto' || value === 'none') {
-    updateElement(element, 'flex-none', breakpoint);
-    return;
-  }
-
-  if (value === 'grow') {
-    updateElement(element, 'basis-full', breakpoint);
-    return;
-  }
-
-  if (value === 'noshrink') {
-    updateElement(element, 'grow shrink-0 basis-auto', breakpoint);
-    return;
-  }
-
-  const { grow, shrink, basis } = validateFxFlexValue(value, fxGrow, fxShrink);
-  updateElement(element, `${grow} ${shrink} ${basis}`, breakpoint);
-}
-
-function updateElement(element: Element, classes: string, breakpoint: Breakpoint | undefined): void {
-  addClasses(element, classesWithBreakpoint(classes, breakpoint));
-  delete element.attribs[flexLayoutAttribute('fxFlex', breakpoint)];
-  delete element.attribs[flexLayoutAttribute('fxGrow', breakpoint)];
-  delete element.attribs[flexLayoutAttribute('fxShrink', breakpoint)];
-}
-
-function validateFxFlexValue(value: string, fxGrow: string, fxShrink: string) {
-  value = value?.toLowerCase() ?? '';
-  const values = value.split(' ');
-  const [grow, shrink, basis] = values;
-
-  if (values.length <= 1) {
-    return {
-      grow: validateGrowValue(fxGrow),
-      shrink: validateShrinkValue(fxShrink),
-      basis: validateBasisValue(grow),
-    };
-  }
-
-  return {
-    grow: validateGrowValue(grow),
-    shrink: validateShrinkValue(shrink),
-    basis: validateBasisValue(basis),
-  };
-}
-
-function validateGrowValue(value: string): string {
-  if (!value) {
-    return '';
-  }
-  const numberValue = Number(value);
-  if (numberValue === 1) {
-    return 'grow';
-  }
-  if (numberValue !== 0) {
-    return `grow-[${numberValue}]`;
-  }
-  return `grow-${numberValue}`;
-}
-
-function validateShrinkValue(value: string): string {
-  if (!value) {
-    return '';
-  }
-  const numberValue = Number(value);
-  if (numberValue === 1) {
-    return 'shrink';
-  }
-  if (numberValue !== 0) {
-    return `shrink-[${numberValue}]`;
-  }
-  return `shrink-${numberValue}`;
-}
-
-function validateBasisValue(value: string): string {
-  if (/\d$/.test(value)) {
-    value += '%';
-  }
-  if (!value) {
-    return 'basis-0';
-  }
-  if (value === 'auto') {
-    return 'basis-auto';
-  }
-  if (value === '100%') {
-    return 'basis-full';
-  }
-  return `basis-${toTailwindValue(value, true)}`;
+  // Base modifiers can supply defaults even when only a responsive selector exists.
+  delete element.attribs.fxGrow;
+  delete element.attribs.fxShrink;
 }

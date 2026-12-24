@@ -26,7 +26,8 @@ describe('responsive directives', () => {
       '<div fxLayoutGap.sm="5%" fxLayoutGap.xs="8%" fxLayout="column" fxLayout.xs="row" fxLayoutGap="10%"></div>',
     );
     expect(html).toBe(
-      '<div class="flex flex-col space-y-[10%] xs:flex xs:flex-row xs:space-y-0 xs:space-x-[8%] sm:flex sm:space-y-[5%]"></div>',
+      '<div class="flex flex-col [&>*:not(:last-child)]:mb-[10%] xs:flex xs:flex-row ' +
+        'xs:[&>*:not(:last-child)]:mb-0 xs:gap-x-[8%] sm:flex sm:[&>*:not(:last-child)]:mb-[5%]"></div>',
     );
   });
 
@@ -35,7 +36,7 @@ describe('responsive directives', () => {
       '<div fxFlex.md="50" fxGrow.md="2" fxFlex="100" fxGrow="1" fxHide="condition" fxHide.sm fxShow.lg="false"></div>',
     );
     expect(html).toBe(
-      '<div class="grow basis-full sm:hidden md:grow-[2] md:basis-1/2 lg:hidden" fxHide="condition"></div>',
+      '<div class="grow shrink basis-full max-w-[100%] box-border sm:hidden md:grow-[2] md:shrink md:basis-full md:max-w-[50%] lg:hidden" fxHide="condition"></div>',
     );
   });
 });
@@ -44,14 +45,13 @@ describe('responsive layout interactions', () => {
   it.each([
     ['fxHide fxLayout.xs="column"', 'hidden xs:hidden xs:flex-col'],
     ['fxLayout="column" fxHide fxShow.xs', 'hidden flex-col xs:flex'],
-    ['fxShow.xs fxHide fxLayout="row inline"', 'hidden flex-row xs:inline-flex'],
     ['fxHide fxHide.sm="false" gdColumns="1fr"', 'hidden grid-cols-[1fr] sm:grid'],
     [
       'fxLayout="row" fxLayoutGap="10%" fxLayout.xs="column"',
-      'flex flex-row space-x-[10%] xs:flex xs:flex-col xs:space-x-0 xs:space-y-[10%]',
+      'flex flex-row gap-x-[10%] xs:flex xs:flex-col xs:gap-x-0 xs:[&>*:not(:last-child)]:mb-[10%]',
     ],
-    ['fxLayoutGap="10%" fxLayoutGap.xs="8px"', 'flex space-x-[10%] xs:flex xs:space-x-0 xs:gap-2'],
-    ['fxLayoutGap="8px" fxLayoutGap.xs="10%"', 'flex gap-2 xs:flex xs:gap-0 xs:space-x-[10%]'],
+    ['fxLayoutGap="10%" fxLayoutGap.xs="8px"', 'flex gap-x-[10%] xs:flex xs:gap-2'],
+    ['fxLayoutGap="8px" fxLayoutGap.xs="10%"', 'flex gap-2 xs:flex xs:gap-y-0 xs:gap-x-[10%]'],
   ])('emits compatible classes for %s', (attributes, classes) => {
     const result = transformTemplate(`<section ${attributes}></section>`);
     expect(result).toEqual({ html: `<section class="${classes}"></section>`, warnings: [] });

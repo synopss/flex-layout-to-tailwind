@@ -13,7 +13,18 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   const src = join(project, 'src');
   cpSync(join(import.meta.dirname, 'fixture'), src, { recursive: true });
   writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { '@angular/core': '^20.0.0' } }));
-  writeFileSync(join(src, 'styles.css'), 'body { color: black; }');
+  const importedStyle = 'url("data:text/css,.probe%7Bcolor%3Ared%7D")';
+  const preamble = `@charset "UTF-8";\n@import ${importedStyle};`;
+  const comment = '/*\n@import "tailwindcss";\n@config "../disabled.js";\n@tailwind base;\n*/';
+  writeFileSync(join(src, 'styles.css'), `${preamble}\n${comment}\nbody { color: black; }`);
+  const ngc = resolve(import.meta.dirname, 'node_modules/@angular/compiler-cli', compiler.bin.ngc);
+  const compile = () =>
+    execFileSync(process.execPath, [ngc, '-p', 'src/tsconfig.json'], {
+      cwd: project,
+      stdio: 'inherit',
+      timeout: 60_000,
+    });
+  compile();
   const cli = resolve(import.meta.dirname, '../../dist/main.js');
   execFileSync(process.execPath, [cli, '--input', project, '--skip-install'], {
     cwd: project,
@@ -24,22 +35,48 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   const html = readFileSync(join(src, 'card.html'), 'utf8');
   expect(html).toContain('@let message = "<i fxHide>example</i>";');
   expect(html).not.toMatch(/\bfxLayout\b/i);
+  expect(html).not.toMatch(/\b(?:fxFlex|fxGrow|fxShrink|gdColumns|gdInline)\b/);
+  expect(html).toContain('[style.--fltt-grow]');
+  expect(html).toContain('[class.hidden]');
   expect(html).toContain('[title]="label"');
   expect(html).toContain('{{ label }}');
   const classes = html.match(/class="([^"]+)"/)?.[1]?.split(/\s+/);
   expect(classes?.sort()).toEqual(['card', 'flex', 'flex-row', 'xs:flex', 'xs:flex-col']);
 
-  const ngc = resolve(import.meta.dirname, 'node_modules/@angular/compiler-cli', compiler.bin.ngc);
-  execFileSync(process.execPath, [ngc, '-p', 'src/tsconfig.json'], { cwd: project, stdio: 'inherit', timeout: 60_000 });
+  // Check that no migrated binding still requires a Flex-Layout owner.
+  const component = join(src, 'card.ts');
+  writeFileSync(
+    component,
+    readFileSync(component, 'utf8').replace('imports: [FlexItem, Grid, Visibility]', 'imports: []'),
+  );
+  compile();
   const read = (file: string) => readFileSync(join(project, file), 'utf8');
   expect(JSON.parse(read('package.json')).devDependencies.tailwindcss).toMatch(/^\^4\./);
   expect(JSON.parse(read('.postcssrc.json')).plugins).toEqual({ '@tailwindcss/postcss': {} });
-  const { css } = await postcss([tailwind({ base: project, optimize: false })]).process(read('src/styles.css'), {
+  const stylesheet = read('src/styles.css');
+  expect(stylesheet.startsWith(preamble)).toBe(true);
+  expect(stylesheet).toContain(comment);
+  const { css, root } = await postcss([tailwind({ base: project, optimize: false })]).process(stylesheet, {
     from: join(src, 'styles.css'),
   });
+  // Browsers discard @imports emitted after generated style rules.
+  const firstRule = root.nodes.find(
+    node => node.type !== 'comment' && !(node.type === 'atrule' && node.name === 'charset'),
+  );
+  expect(firstRule).toMatchObject({ type: 'atrule', name: 'import', params: importedStyle });
   expect(css).toContain('.flex-row');
   expect(css).toContain('.xs\\:flex-col');
   expect(css).toContain('599px');
+  expect(css).toContain('.xs\\:flex-nowrap');
+  expect(css).toContain('.min-w-\\[100px\\]');
+  expect(css).toContain('.max-w-\\[300px\\]');
+  expect(css).toContain('display: revert');
+  expect(css).toContain('margin-right: 10%');
+  expect(css).toContain('column-gap: 10%');
+  expect(css).toContain('flex-grow: var(--fltt-grow)');
+  expect(css).toContain('flex-shrink: var(--fltt-shrink)');
+  expect(css).toContain('display: inline-grid');
+  expect(css).toContain('display: none !important');
   // A broad gt-xs rule emitted after md would override the explicit row.
   expect(css).toContain('.sm\\:flex-col');
   expect(css).toContain('.md\\:flex-row');

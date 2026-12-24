@@ -1,6 +1,6 @@
 import { lstatSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
-import { setupTailwind } from '../cli/setup-tailwind';
+import { inspectTailwind, setupTailwind } from '../cli/setup-tailwind';
 import { transformTemplate } from '../converter/transform';
 import { runInstall } from '../util/package-manager';
 import { applyChanges, Change, readOptional } from './file-migrator';
@@ -32,13 +32,14 @@ export function migrate(input: string, options: MigrationOptions = {}) {
   let install: string | undefined;
   const templatesOnly =
     single || options.templatesOnly || !!lstatSync(resolve(root, 'nx.json'), { throwIfNoEntry: false });
+  const setup = templatesOnly ? undefined : inspectTailwind(root);
   const files = single ? [basename(target)] : projectFiles(root, skipped);
   for (const file of files) {
     if (/\.html?$/i.test(file)) {
       templates++;
       const before = readOptional(root, file);
       if (before === undefined) throw new Error(`Missing template: ${file}`);
-      const result = transformTemplate(before);
+      const result = transformTemplate(before, setup?.prefix);
       for (const warning of result.warnings) warnings.push(`${file}: ${warning}`);
       if (before === result.html) skipped.push(file);
       else changes.push({ file, before, after: result.html });
@@ -49,8 +50,8 @@ export function migrate(input: string, options: MigrationOptions = {}) {
     }
   }
 
-  if (!templatesOnly) {
-    install = setupTailwind(root, changes, warnings, options);
+  if (setup) {
+    install = setupTailwind(setup, changes, warnings, options);
   } else if (!single && !options.templatesOnly) {
     warnings.push('Nx workspace: templates only. Configure Tailwind and dependencies manually.');
   }

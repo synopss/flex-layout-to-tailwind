@@ -1,6 +1,6 @@
 # Product scope
 
-FLTT helps Angular maintainers replace literal Angular Flex-Layout directives in external templates with Tailwind utilities. A useful migration produces a diff the maintainer can review and a layout they can compare with the original.
+FLTT helps Angular maintainers replace literal Angular Flex-Layout directives and selected bound inputs in external templates with Tailwind utilities. A useful migration produces a diff the maintainer can review and a layout they can compare with the original.
 
 ## Choose a workflow
 
@@ -9,7 +9,7 @@ FLTT helps Angular maintainers replace literal Angular Flex-Layout directives in
 - **Convert templates.** Select an HTML file or pass `--templates-only` for a directory. Nx workspaces default to template conversion only. The maintainer handles setup in those cases.
 - **Configure a project.** A standard directory migration can also update dependencies, Tailwind configuration and global styles. Use a [recoverable copy](SECURITY.md) and review all changes.
 
-The [migration rules](MIGRATION_RULES.md) cover flex containers, flex items, visibility, responsive variants and selected grid directives. Bound expressions such as `[fxFlex]="width"`, inline TypeScript templates and Angular module imports need manual review. Check remaining references before removing Flex-Layout.
+The [migration rules](MIGRATION_RULES.md) cover flex containers, flex items, visibility, responsive variants and selected grid directives. Open-ended expressions such as `[fxFlex]="width"`, inline TypeScript templates and Angular module imports need manual review. Check remaining references before removing Flex-Layout.
 
 ## How to judge a change
 

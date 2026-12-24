@@ -18,6 +18,11 @@ const examples: Record<string, string> = {
   <a fxHide.xs>Projects</a>
   <a>Profile</a>
 </nav>`,
+  bindings: `<section fxLayout="row" fxLayoutGap="10%">
+  <div fxFlex="50" [fxGrow]="grow">Overview</div>
+  <div fxFlex>Summary</div>
+  <div fxHide.xs>Details</div>
+</section>`,
   manual: `<section fxLayout="row" fxLayoutGap="12px">
   <div [fxFlex]="sidebarWidth">Sidebar</div>
   <div fxFlex>Content</div>

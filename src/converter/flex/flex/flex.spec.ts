@@ -9,40 +9,22 @@ describe('fxFlex directive migration', () => {
     expectValidConversion(`<div fxFlex=""></div>`, 'flex-1');
   });
 
-  it('should convert fxFlex with value with no unit', () => {
-    expectValidConversion(`<div fxFlex="50"></div>`, 'basis-1/2');
-  });
-
-  it('should convert fxFlex with valid % tailwind value', () => {
-    expectValidConversion(`<div fxFlex="50%"></div>`, 'basis-1/2');
-  });
-
-  it('should convert fxFlex with non-valid % tailwind value', () => {
-    expectValidConversion(`<div fxFlex="52"></div>`, 'basis-[52%]');
-  });
-
-  it('should convert fxFlex="33.3%"', () => {
-    expectValidConversion(`<div fxFlex="33.3"></div>`, 'basis-1/3');
-  });
-
-  it('should convert fxFlex="66.6%"', () => {
-    expectValidConversion(`<div fxFlex="66.6"></div>`, 'basis-2/3');
-  });
-
-  it('should convert fxFlex with valid px tailwind value', () => {
-    expectValidConversion(`<div fxFlex="20px"></div>`, 'basis-5');
-  });
-
-  it('should convert fxFlex with non-valid px tailwind value', () => {
-    expectValidConversion(`<div fxFlex="18px"></div>`, 'basis-[18px]');
-  });
-
-  it('should convert fxFlex with valid tailwind grow, shrink and basis values', () => {
-    expectValidConversion(`<div fxFlex="1 1 50%"></div>`, 'grow shrink basis-1/2');
-  });
-
-  it('should convert fxFlex with non-valid tailwind grow, shrink and basis values', () => {
-    expectValidConversion(`<div fxFlex="2 2 50%"></div>`, 'grow-[2] shrink-[2] basis-1/2');
+  it.each([
+    ['50', 'grow shrink basis-full max-w-[50%] box-border'],
+    ['50%', 'grow shrink basis-full max-w-[50%] box-border'],
+    ['52', 'grow shrink basis-full max-w-[52%] box-border'],
+    ['33.3', 'grow shrink basis-full max-w-[33.3%] box-border'],
+    ['66.6%', 'grow shrink basis-full max-w-[66.6%] box-border'],
+    ['20px', 'grow shrink basis-[20px] min-w-[20px] max-w-[20px] box-border'],
+    ['18px', 'grow shrink basis-[18px] min-w-[18px] max-w-[18px] box-border'],
+    ['1 1 50%', 'grow shrink basis-full max-w-[50%] box-border'],
+    ['2 2 50%', 'grow-[2] shrink-[2] basis-full max-w-[50%] box-border'],
+    ['0 0 25%', 'grow-0 shrink-0 basis-full min-w-[25%] max-w-[25%] box-border'],
+    ['1 0 25%', 'grow shrink-0 basis-[25%]'],
+    ['0 1 10rem', 'grow-0 shrink basis-[10rem] max-w-[10rem] box-border'],
+    ['1 0 10rem', 'grow shrink-0 basis-[10rem] min-w-[10rem] box-border'],
+  ])('preserves the main-axis constraints of fxFlex="%s"', (value, classes) => {
+    expectValidConversion(`<div fxFlex="${value}"></div>`, classes);
   });
 
   it('should convert fxFlex="1 1 0%"', () => {
@@ -62,7 +44,7 @@ describe('fxFlex directive migration', () => {
   });
 
   it('should convert fxFlex="grow"', () => {
-    expectValidConversion(`<div fxFlex="grow"></div>`, 'basis-full');
+    expectValidConversion(`<div fxFlex="grow"></div>`, 'grow shrink basis-full max-w-[100%] box-border');
   });
 
   it('should convert fxFlex="initial"', () => {

@@ -2,3 +2,17 @@
 <section class="card" fxLayout="row" fxLayout.xs="column" [title]="label">{{ label }}</section>
 <p>{{ message }}</p>
 <div fxLayout="row" fxLayout.gt-xs="column" fxLayout.md="row"></div>
+@if (label.toLowerCase() === "new") {Hi}
+@else if (label.toLowerCase() === "<i fxHide>x</i>") {<p fxShow>Hi</p>}
+@if ({state: {message: "<i fxHide>x</i>"}}; as item) {
+  <p fxShow>{{ item.state.message }}</p>
+}
+<!-- @let msg = "note" --> <p fxShow>&nbsp;</p>
+<div fxFlex="50" [fxGrow]="grow" [fxShrink]="shrink"></div>
+<section gdColumns="1fr 1fr" [gdInline]="inline"></section>
+<div fxFlex="50" data-bind-fxGrow="'2'" data-[fxShrink]="'1'"></div>
+@if (label.length) {{{ label }} <p fxShow>Hi</p>}
+<div fxLayout="row wrap" fxLayout.xs="row" fxLayoutGap="10%"><i fxFlex="100px"></i><i fxFlex="300px"></i></div>
+<div [fxFlex]="inline ? '50' : '100'"></div>
+<span style="display:inline-block" fxHide.xs>Details</span>
+<span [fxShow]="inline">Details</span>

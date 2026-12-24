@@ -15,4 +15,35 @@
   <div id="gap" fxLayout="row" fxLayout.xs="column" fxLayoutGap="10%">
     <div>1</div><div>2</div>
   </div>
+  <div id="gap-offset" fxLayout="row" fxLayoutGap="10%">
+    <div>1</div><div fxFlexOffset="8px">2</div>
+  </div>
+  <div id="gap-reverse" fxLayout="row-reverse" fxLayoutGap="10%">
+    <div>1</div><div>2</div>
+  </div>
+  <div id="wrapping" fxLayout="row wrap" fxLayout.xs="row"><i>One</i><i>Two</i></div>
+  <span id="shown-inline" fxHide fxShow.xs>abc</span>
+  <div id="fixed-sizes" fxLayout="row"><i fxFlex="100px"></i><i fxFlex="300px"></i></div>
+  <div id="responsive-sizes" fxLayout="row"><i fxFlex.xs="100px"></i><i fxFlex="100"></i></div>
+  <div id="column-sizes" fxLayout="column" style="height:320px">
+    <ng-container><i fxFlex="100px"></i><i fxFlex="300px"></i></ng-container>
+  </div>
+  <div id="hidden-gap" fxLayout="row" fxLayoutGap="10%">
+    <i fxFlex="100">a</i><i fxFlex="100">b</i><i fxHide.xs>c</i>
+  </div>
+  <div id="ordered-gap" fxLayout="row" fxLayoutGap="10%">
+    <i fxFlex="100" fxFlexOrder="2">a</i><i fxFlex="100" fxFlexOrder="1">b</i>
+  </div>
+  <span id="inline-style" fxHide.xs style="display:inline-block">hi</span>
+  <span id="inline-restore" fxHide fxShow.xs style="display:inline-block">hi</span>
+  <span id="false-text" [fxShow]="falseText">hi</span>
+  <span id="empty-text" [fxHide]="emptyText">hi</span>
+  <span id="bound-hide" [fxHide]="hidden">hi</span>
+  <div fxLayout="row">
+    <i id="bound-item" fxFlex="50" [fxGrow]="grow" [fxShrink]="shrink"></i><b fxFlex="100"></b>
+  </div>
+  <div fxLayout="row">
+    <i id="bound-length" fxFlex="100px" [fxGrow]="grow" [fxShrink]="shrink"></i><b fxFlex="300px"></b>
+  </div>
+  <div id="bound-grid" gdColumns="1fr 1fr" [gdInline]="inline"><i>A</i><i>B</i></div>
 </aside>

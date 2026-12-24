@@ -1,0 +1,211 @@
+import { Element } from 'domhandler';
+import { angularInput } from '../util/flex-layout';
+import { addBinding, addClasses, utility } from '../util/html';
+import { isLiteral } from './literals';
+
+type Attributes = Record<string, string>;
+type Project = (attrs: Attributes) => string[] | undefined;
+type Choice = { name: string; condition: string; yes: string; no: string };
+type Input = { key: string; name: string; value: string; bound: boolean; interpolated: boolean };
+
+// Keep binding text out of utility names. Only repeat simple property reads
+// when zero factors change Flex-Layout's min/max constraints.
+const property = /^[a-zA-Z_$][\w$]*(?:\??\.[a-zA-Z_$][\w$]*)*$/;
+function inputs(attrs: Attributes): Input[] {
+  return Object.entries(attrs).map(([key, raw]) => {
+    const input = angularInput(key, raw);
+    const binding = /^(?:\[(.+)\]|bind-(.+))$/.exec(input);
+    const interpolation = /^\s*\{\{\s*([^{}]+?)\s*\}\}\s*$/.exec(raw);
+    return {
+      key,
+      name: binding?.[1] ?? binding?.[2] ?? input,
+      value: (interpolation?.[1] ?? raw).trim(),
+      bound: !!binding || !!interpolation,
+      interpolated: !!interpolation,
+    };
+  });
+}
+
+// Render all complete alternatives through the literal converter first. If any
+// input would remain, abandon the entire family before touching the real tag.
+function apply(
+  element: Element,
+  family: Input[],
+  attrs: Attributes,
+  choices: Choice[],
+  bindings: Attributes,
+  project: Project,
+) {
+  const cases: string[][] = [];
+  for (let index = 0; index < 2 ** choices.length; index++) {
+    const values = { ...attrs };
+    choices.forEach(({ name, yes, no }, bit) => {
+      values[name] = index & (1 << bit) ? yes : no;
+    });
+    const tokens = project(values);
+    if (!tokens) return;
+    cases.push(tokens);
+  }
+  const common = cases[0].filter(token => cases.every(tokens => tokens.includes(token)));
+  const alternatives = cases.map(tokens =>
+    tokens
+      .filter(token => !common.includes(token))
+      .map(token => utility(element, token))
+      .join(' '),
+  );
+  function expression(bit: number, index: number): string {
+    if (bit === choices.length) return `'${alternatives[index]}'`;
+    const yes = expression(bit + 1, index | (1 << bit));
+    const no = expression(bit + 1, index);
+    if (yes === no) return yes;
+    const branch = `${choices[bit].condition} ? ${yes} : ${no}`;
+    return bit ? `(${branch})` : branch;
+  }
+  if (alternatives.some(Boolean)) {
+    const conflict = inputs(element.attribs).some(
+      ({ name, bound }) => name === 'ngClass' || (bound && (name === 'class' || name === 'attr.class')),
+    );
+    if (conflict || element.attribs.class?.includes('{{')) return;
+    bindings['[class]'] = expression(0, 0);
+  }
+  for (const { key } of family) delete element.attribs[key];
+  if (common.length) addClasses(element, common.join(' '));
+  for (const [name, value] of Object.entries(bindings)) addBinding(element, name, value);
+}
+
+function basisLiteral(expression: string) {
+  const match = /^(?:'([^']*)'|"([^"]*)"|(\d+(?:\.\d+)?))$/.exec(expression);
+  if (!match) return;
+  const basis = match[1] ?? match[2] ?? match[3];
+  return isLiteral('fxFlex', basis) ? basis : undefined;
+}
+
+function hasSizingStyle({ name, value, bound }: Input) {
+  if (name === 'style') {
+    return (
+      bound ||
+      /(?:^|;)\s*(?:flex(?:-grow|-shrink|-basis)?|(?:min|max)-(?:width|height)|--fltt-(?:grow|shrink))\s*:/i.test(value)
+    );
+  }
+  return /^(?:ngStyle|attr\.style|style\.(?:flex(?:-?grow|-?shrink|-?basis)?|(?:min|max)-?(?:width|height)|--fltt-(?:grow|shrink)))(?:\.|$)/i.test(
+    name,
+  );
+}
+
+function flex(element: Element, all: Input[], project: Project) {
+  const family = all.filter(({ name }) => /^(?:fxFlex|fxGrow|fxShrink)(?:\.|$)/.test(name));
+  if (!family.some(input => input.bound) || !family.some(input => /^fxFlex(?:\.|$)/.test(input.name))) return;
+  if (new Set(family.map(input => input.name)).size !== family.length) return;
+  if (all.some(hasSizingStyle)) return;
+  family.sort((a, b) => a.name.localeCompare(b.name));
+  const attrs: Attributes = {};
+  const bindings: Attributes = {};
+  const choices: Choice[] = [];
+  const factors: string[] = [];
+  for (const { name, value, bound, interpolated } of family) {
+    if (!bound) {
+      attrs[name] = value;
+      continue;
+    }
+    const literal = /^(?:'([^']*)'|"([^"]*)"|(\d+(?:\.\d+)?))$/.exec(value);
+    if (literal) {
+      const factor = name === 'fxGrow' || name === 'fxShrink';
+      const text = literal[1] ?? literal[2] ?? literal[3];
+      // The input setter defaults numeric zero and the empty string to one.
+      // String '0' (including an interpolation result) is truthy and stays zero.
+      attrs[name] = factor && (!text || (!interpolated && Number(literal[3]) === 0)) ? '1' : text;
+      continue;
+    }
+    if (/^fxFlex(?:\.|$)/.test(name)) {
+      // Only a finite choice of known bases can become statically discoverable utilities.
+      const option = /^(!?[\w$.]+)\s*\?\s*(.+?)\s*:\s*(.+)$/.exec(value);
+      if (!option || !property.test(option[1].replace(/^!/, ''))) return;
+      const yes = basisLiteral(option[2]);
+      const no = basisLiteral(option[3]);
+      if (yes === undefined || no === undefined) return;
+      choices.push({ name, condition: option[1], yes, no });
+      continue;
+    }
+    if (!property.test(value) || (name !== 'fxGrow' && name !== 'fxShrink')) return;
+    const factor = name === 'fxGrow' ? 'grow' : 'shrink';
+    // The Angular setters use value || '1'. Interpolation first stringifies numbers.
+    const normalized = interpolated ? `('' + (${value} ?? ''))` : value;
+    bindings[`[style.--fltt-${factor}]`] = `${normalized} || '1'`;
+    factors.push(factor);
+    // Project with 2 for the nonzero case to avoid the flex-1 shorthand.
+    // Replace both projected factors with the actual CSS variable below.
+    choices.push({ name, condition: `('' + (${normalized} || '1')) === '0'`, yes: '0', no: '2' });
+  }
+  // At most one conditional basis and the two factors, independent of
+  // breakpoint count. Explicit shorthands can override individual factors.
+  const conditional = choices.filter(choice => choice.name.startsWith('fxFlex'));
+  if (conditional.length > 1) return;
+  if (factors.length) {
+    const simple = (value: string) => !value || /^\d+(?:\.\d+)?(?:%|px|em|rem|vw|vh|vmin|vmax)?$/.test(value);
+    if (conditional.some(({ yes, no }) => !simple(yes) || !simple(no))) return;
+    if (
+      Object.entries(attrs).some(([name, value]) => (name.startsWith('fxFlex') ? !simple(value) : name.includes('.')))
+    )
+      return;
+  }
+  apply(element, family, attrs, choices, bindings, values => {
+    const tokens = project(values);
+    return tokens?.map(token =>
+      token.replace(/(^|:)(grow|shrink)(?:-0|-\[2\])$/, (original, prefix, factor) =>
+        factors.includes(factor) ? `${prefix}${factor}-[var(--fltt-${factor})]` : original,
+      ),
+    );
+  });
+}
+
+function grid(element: Element, all: Input[], project: Project) {
+  const family = all.filter(({ name }) => /^gd[A-Z]/.test(name));
+  const inline = family.find(input => input.name === 'gdInline');
+  if (!inline || family.length < 2 || new Set(family.map(input => input.name)).size !== family.length) return;
+  if (
+    inline.value.includes('{{') ||
+    all.some(({ name, value, bound }) => {
+      if (name === 'style') return bound || /(?:^|;)\s*(?:display|grid[\w-]*|(?:row-|column-)?gap)\s*:/i.test(value);
+      return /^(?:fx(?:Hide|Show|Layout)|ngStyle|attr\.style|style\.(?:display|grid|gap|(?:row|column)-?gap))/i.test(
+        name,
+      );
+    })
+  )
+    return;
+  const attrs: Attributes = {};
+  for (const input of family) {
+    if (input === inline) continue;
+    if (input.bound || !/^gd(?:Rows|Columns|Gap)(?:\.|$)/.test(input.name)) return;
+    attrs[input.name] = input.value;
+  }
+  const choices: Choice[] = [];
+  if (!inline.bound || /^(true|false)$/.test(inline.value)) {
+    attrs.gdInline = inline.value === 'false' ? 'false' : 'true';
+  } else {
+    if (!property.test(inline.value) || inline.interpolated) return;
+    const condition = `${inline.value} != null && '' + ${inline.value} !== 'false'`;
+    choices.push({ name: 'gdInline', condition, yes: 'true', no: 'false' });
+  }
+  apply(
+    element,
+    family,
+    attrs,
+    choices,
+    {},
+    ({ gdInline, ...tracks }) =>
+      project(tracks)?.map(token => (gdInline === 'true' ? token.replace(/(^|:)grid$/, '$1inline-grid') : token)),
+  );
+}
+
+export function convertDependencies(element: Element, convertLiterals: (item: Element) => void) {
+  const all = inputs(element.attribs);
+  const project: Project = attrs => {
+    const item = new Element(element.name, attrs);
+    item.parent = element.parent;
+    convertLiterals(item);
+    if (Object.keys(item.attribs).some(name => name !== 'class')) return;
+    return item.attribs.class?.split(' ');
+  };
+  flex(element, all, project);
+  grid(element, all, project);
+}

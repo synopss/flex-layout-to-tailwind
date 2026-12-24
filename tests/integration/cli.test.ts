@@ -176,3 +176,179 @@ test('does not replace existing configuration or silently change an existing Tai
   expect(JSON.parse(read('package.json')).dependencies.tailwindcss).toBe('3.4.18');
   expect(read('tailwind.config.ts')).toBe('export default {}');
 });
+
+test.for([
+  {
+    major: 3,
+    styles: '',
+    config:
+      "throw Error('must never execute'); module.exports = { content:['./src/**/*'], 'prefix': /* literal */ 'tw-' };",
+    extension: 'cjs',
+  },
+  { major: 3, styles: '', config: 'export default { ["prefix"]: `tw-` as const } satisfies Config;', extension: 'ts' },
+  { major: 4, styles: '@import "tailwindcss" prefix(tw);', config: '', extension: 'cjs' },
+  {
+    major: 4,
+    styles:
+      '@import "tailwindcss/theme.css" layer(theme) prefix(tw);\n@import "tailwindcss/utilities.css" layer(utilities);',
+    config: '',
+    extension: 'cjs',
+  },
+  { major: 4, styles: '@import "tailwindcss";\n@theme prefix(tw) {}', config: '', extension: 'cjs' },
+])('uses a static Tailwind $major prefix without evaluating config', ({ major, styles, config, extension }, t) => {
+  const file = 'tailwind.config.' + extension;
+  const html =
+    '<div class="card" fxLayout.xs="column" fxLayout="row"><i fxFlexOrder.xs="-2"></i><p [fxFlex]="size"></p></div>';
+  const { read, migrate } = project(t, {
+    'package.json': JSON.stringify({ dependencies: { tailwindcss: `^${major}.0.0`, '@angular/flex-layout': '15' } }),
+    'src/card.html': html,
+    'src/styles.css': styles,
+    ...(config ? { [file]: config } : {}),
+  });
+  const preview = JSON.parse(migrate('.', 0, '--dry-run', '--json'));
+  expect(read('src/card.html')).toBe(html);
+  const report = JSON.parse(migrate('.', 0, '--skip-install', '--json'));
+  expect(report.changes).toEqual(preview.changes);
+  expect(report.warnings.join(' ')).toContain('[fxFlex]');
+  expect(JSON.parse(read('package.json')).dependencies['@angular/flex-layout']).toBe('15');
+  if (config) expect(read(file)).toBe(config);
+  if (styles) expect(read('src/styles.css')).toContain(styles.split('\n')[0]);
+  expect(read('src/card.html')).toBe(
+    major === 3
+      ? '<div class="card tw-flex tw-flex-row xs:tw-flex xs:tw-flex-col"><i class="xs:-tw-order-2"></i><p [fxFlex]="size"></p></div>'
+      : '<div class="card tw:flex tw:flex-row tw:xs:flex tw:xs:flex-col"><i class="tw:xs:-order-2"></i><p [fxFlex]="size"></p></div>',
+  );
+  expect(JSON.parse(migrate('.', 0, '--json')).changes).toEqual([]);
+});
+
+test('checks only the exported config when an unrelated object also has a prefix', t => {
+  const { read, migrate } = project(t, {
+    'package.json': '{"dependencies":{"tailwindcss":"^3.4.0"}}',
+    'tailwind.config.ts':
+      "const plugin = {prefix:'btn-'}; const config: Config = {plugins:[plugin]}; export default config;",
+    'src/card.html': '<p fxLayout="row"></p>',
+  });
+  migrate('.', 0, '--skip-install');
+  expect(read('src/card.html')).toBe('<p class="flex flex-row"></p>');
+});
+
+test('ignores plugin options, strings and comments when detecting a project prefix', t => {
+  const { read, migrate } = project(t, {
+    'package.json': '{"dependencies":{"tailwindcss":"^3.4.0"}}',
+    'tailwind.config.js': `const options = { prefix: 'other-' };
+      const more = ['src/**/*.ts'];
+      module.exports = {
+        content: ['https://example.test', './src/**/*', ...more],
+        plugins: [plugin({prefix: 'btn-'}, ...settings)],
+        // prefix: 'disabled-',
+        prefix: ''
+      };`,
+    'src/card.html': '<p fxLayout="row"></p>',
+  });
+  migrate('.', 0, '--skip-install');
+  expect(read('src/card.html')).toBe('<p class="flex flex-row"></p>');
+});
+
+test.for([
+  { major: 4, styles: '@import "tailwindcss" prefix(Tw);', config: '' },
+  { major: 4, styles: '@import "tailwindcss" prefix(tw); @theme prefix(ui) {}', config: '' },
+  { major: 4, styles: '@import "tailwindcss/theme.css"; @import "tailwindcss/utilities.css" prefix(tw);', config: '' },
+  { major: 4, styles: '@import "tailwindcss" prefix(tw);', config: "module.exports = { prefix: 'other-' };" },
+  { major: 4, styles: '@import "tailwindcss";', config: "module.exports = { prefix: 'tw-' };" },
+  { major: 4, styles: '@import "tailwindcss";', config: "const prefix = 'tw'; module.exports = {prefix, theme:{}};" },
+  { major: 3, styles: '@import "tailwindcss" prefix(tw);', config: '' },
+  { major: 3, styles: '', config: "module.exports = {content:['./src/**/*'], 'prefix': process.env.PREFIX};" },
+  { major: 3, styles: '', config: "module.exports = { prefix: 'tw-' + suffix };" },
+  { major: 3, styles: '', config: "module.exports = { prefix: 'tw-', ...overrides };" },
+  { major: 3, styles: '', config: "const shared = { prefix: 'tw-' }; module.exports={ ...shared, theme:{} };" },
+  { major: 3, styles: '', config: 'module.exports = {}; module.exports.prefix = getPrefix();' },
+  { major: 3, styles: '', config: "module.exports = { prefix: 'tw-', prefix: 'other-' };" },
+])('rejects an unsafe or conflicting Tailwind $major prefix before writing', ({ major, styles, config }, t) => {
+  const files = {
+    'package.json': JSON.stringify({ dependencies: { tailwindcss: `^${major}.0.0` } }),
+    'src/card.html': '<div fxLayout="row" fxLayout.xs="column"></div>',
+    'src/styles.css': styles,
+    ...(config ? { 'tailwind.config.cjs': config } : {}),
+  };
+  const { exists, read, migrate } = project(t, files);
+  for (const flags of [['--dry-run'], []]) {
+    const report = JSON.parse(migrate('.', 1, '--json', ...flags));
+    expect(report.error).toContain('Unsupported Tailwind prefix');
+  }
+  for (const [file, text] of Object.entries(files)) expect(read(file)).toBe(text);
+  expect(exists('installs.log')).toBe(false);
+  expect(exists('.postcssrc.json')).toBe(false);
+  if (!config) expect(exists('tailwind.config.cjs')).toBe(false);
+});
+
+test.for([
+  ['@import "tailwindcss/theme.css" layer(theme);', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss/utilities.css" layer(utilities);', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss/preflight.css" layer(base);', 'Incomplete Tailwind setup'],
+  ['@import url("tailwindcss");', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss";\n@config "../custom.cjs";', 'Unsupported @config'],
+])('rejects unusable Tailwind 4 setups before writing %s', ([styles, error], t) => {
+  const files = {
+    'package.json': JSON.stringify({ dependencies: { tailwindcss: '^4.0.0' } }),
+    'src/card.html': '<div fxLayout="row" fxLayout.xs="column"></div>',
+    'src/styles.css': styles,
+  };
+  const { exists, read, migrate } = project(t, files);
+  expect(JSON.parse(migrate('.', 1, '--json')).error).toContain(error);
+  for (const [file, text] of Object.entries(files)) expect(read(file)).toBe(text);
+  expect(exists('tailwind.config.cjs')).toBe(false);
+  expect(exists('installs.log')).toBe(false);
+});
+
+test('accepts split theme and utilities imports with the selected config', t => {
+  const styles =
+    '@import "tailwindcss/theme.css" layer(theme);\n@import "tailwindcss/utilities.css" layer(utilities);\n@config "../tailwind.config.cjs";';
+  const { read, migrate } = project(t, {
+    'package.json': JSON.stringify({ dependencies: { tailwindcss: '^4.0.0' } }),
+    'src/card.html': '<div fxLayout="row"></div>',
+    'src/styles.css': styles,
+  });
+  migrate('.', 0, '--skip-install');
+  expect(read('src/styles.css')).toBe(styles);
+  expect(read('src/card.html')).toBe('<div class="flex flex-row"></div>');
+});
+
+test('preserves active Tailwind 4 imports and appends the config after the last import', t => {
+  const styles = '@import "tailwindcss" source(none);\n@import "./theme.css";\n/* @config "../unused.js"; */';
+  const { read, migrate } = project(t, {
+    'package.json': '{"dependencies":{"tailwindcss":"^4.0.0"}}',
+    'src/styles.css': styles,
+  });
+  migrate('.', 0, '--skip-install');
+  expect(read('src/styles.css')).toBe(styles.replace('\n/*', '\n@config "../tailwind.config.cjs";\n\n/*'));
+  expect(JSON.parse(migrate('.', 0, '--json')).changes).toEqual([]);
+});
+
+test('keeps charset, imports and comments before generating live Tailwind 3 layers', t => {
+  const header = '\uFEFF@charset "UTF-8";\r\n@import url("data:text/css,body%7Bcolor%3Ared%7D");';
+  const disabled = '/*\r\n@tailwind base;\r\n@tailwind components;\r\n@tailwind utilities;\r\n*/';
+  const { read, migrate } = project(t, {
+    'package.json': '{"dependencies":{"tailwindcss":"^3.0.0"}}',
+    'src/styles.css': header + '\r\n' + disabled,
+  });
+  migrate('.', 0, '--skip-install');
+  expect(read('src/styles.css')).toBe(
+    header + '\r\n@tailwind base;\r\n@tailwind components;\r\n@tailwind utilities;\r\n\r\n' + disabled,
+  );
+  expect(JSON.parse(migrate('.', 0, '--json')).changes).toEqual([]);
+});
+
+test.for([
+  ['scss', '$accent: red;\n@use "sass:map";\nbody { color: $accent; }'],
+  ['sass', '@use "sass:map"\nbody\n  color: red\n'],
+  ['less', '@accent: red;\nbody { color: @accent; }'],
+])('keeps styles.%s intact when planning Tailwind 3', ([extension, styles], t) => {
+  const file = `src/styles.${extension}`;
+  const { read, migrate } = project(t, {
+    'package.json': '{}',
+    [file]: styles,
+  });
+  const result = JSON.parse(migrate('.', 0, '--skip-install', '--json'));
+  expect(result.warnings.join(' ')).toContain('configure Tailwind 3 in a separate global CSS file');
+  expect(read(file)).toBe(styles);
+});

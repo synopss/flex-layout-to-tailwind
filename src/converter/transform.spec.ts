@@ -15,6 +15,34 @@ describe('template source preservation', () => {
     expect(transformTemplate(expected)).toEqual({ html: expected, warnings: [] });
   });
 
+  it.each([
+    '@if (label) {{{ label }} <p fxShow>Hi</p>} @else {{{ other }}}',
+    '@for (item of items; track item) {{{ item }}} @empty {{{ label }} <p fxShow>Hi</p>}',
+    '@if (label === "new") {Hi} @else if (label === "<i fxHide>x</i>") {<p fxShow>Hi</p>}',
+    '@if ({state: {message: "<i fxHide>x</i>"}}; as item) {<p fxShow>{{ item.state.message }}</p>}',
+    '@if (matches(") { <b fxHide>", [{key: ";"}])) {<p fxShow>Hi</p>}',
+    '@let state = {keys: [";<i fxHide>x</i>"]}; <p fxShow>{{ state.keys[0] }}</p>',
+    '<!-- @let msg = "note" --> <p fxShow>&nbsp;</p>',
+    "<div>{{ label // it's a test }}</div> <p fxShow>Hi</p> <div>{{ label // it's foo }}</div>",
+    '<!-- {{ --> <p fxShow>{{ label }}</p>',
+    '<div title="{{"></div><p fxShow>{{ label }}</p>',
+    '<script>const text = "{{";</script><p fxShow>{{ label }}</p>',
+  ])('only migrates the live paragraph in %s', html => {
+    const expected = html.replace('<p fxShow>', '<p class="[display:revert]">');
+    expect(transformTemplate(html)).toEqual({ html: expected, warnings: [] });
+    expect(transformTemplate(expected)).toEqual({ html: expected, warnings: [] });
+  });
+
+  it('warns when disabled interpolation text would cross into live elements', () => {
+    const html = '<div ngNonBindable>{{</div> <p fxShow>Hi</p><!-- }} -->';
+    expect(transformTemplate(html)).toEqual({ html, warnings: [expect.stringContaining('Unbalanced')] });
+  });
+
+  it('reports an ambiguous expression without rewriting quoted markup', () => {
+    const html = '@if (match("<i fxHide>")) {<p fxShow></p>} @let x = [1;';
+    expect(transformTemplate(html)).toEqual({ html, warnings: [expect.stringContaining('Unbalanced')] });
+  });
+
   it('only edits relevant attributes, preserving Angular syntax, whitespace and entities', () => {
     const input = `@if (left<right) {\r\n  <my-Card
     #ref
@@ -40,7 +68,7 @@ describe('template source preservation', () => {
 <div ngNonBindable><i fxHide></i></div>
 {{ '<p fxShow>Title</p>' }}`;
     expect(transformTemplate(prefix + '<img fxFlex="50">')).toEqual({
-      html: prefix + '<img class="basis-1/2">',
+      html: prefix + '<img class="grow shrink basis-full max-w-[50%] box-border">',
       warnings: [],
     });
   });
@@ -67,7 +95,7 @@ describe('template source preservation', () => {
     'fxLayoutAlign="bogus"',
     'fxFlexAlign="bad"',
     'fxFill="{{ condition }}"',
-    'fxFlex="50" fxGrow="{{ expression }}"',
+    'fxFlex="50" fxGrow="{{ getFactor() }}"',
     'gdRows="1fr; color:red"',
     'gdColumns="var(--private)"',
     'gdGap="bogus"',
@@ -103,7 +131,7 @@ describe('template source preservation', () => {
 
   it('keeps decimal values and distinguishes pixels from percentages', () => {
     expect(transformTemplate('<p fxFlex="100px" fxFlex.xs="33.75%" fxLayoutGap="4.25px"></p>').html).toBe(
-      '<p class="flex gap-[4.25px] basis-[100px] xs:basis-[33.75%]"></p>',
+      '<p class="flex gap-[4.25px] grow shrink basis-[100px] min-w-[100px] max-w-[100px] box-border xs:grow xs:shrink xs:basis-full xs:min-w-[auto] xs:max-w-[33.75%]"></p>',
     );
   });
 });

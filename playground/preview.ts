@@ -23,6 +23,7 @@ function layout(attrs: Attributes, screens: readonly string[]) {
   let order = 0;
   let hidden = false;
   let gap = 0;
+  let percent = false;
   const utilities = (attrs.class ?? '').split(/\s+/);
 
   for (const screen of ['', ...screens]) {
@@ -30,10 +31,20 @@ function layout(attrs: Attributes, screens: readonly string[]) {
     const prefix = screen && screen + ':';
     for (const token of utilities) {
       if (!token.startsWith(prefix)) continue;
-      const name = token.slice(prefix.length);
+      const name = token.slice(prefix.length).replace(/^!/, '');
       if (name === 'hidden') hidden = true;
-      if (['block', 'flex', 'inline-flex', 'grid'].includes(name)) hidden = false;
+      if (
+        ['block', 'inline', 'inline-block', 'inline-grid', '[display:revert]', 'flex', 'inline-flex', 'grid'].includes(
+          name,
+        )
+      )
+        hidden = false;
       if (/^flex-(row|col)(-reverse)?$/.test(name)) direction = name.slice(5).replace('col', 'column');
+      if (/^gap-(?:x-)?/.test(name) && !name.startsWith('gap-y-')) percent = false;
+      if (/^gap-x-\[\d+(?:\.\d+)?%\]$/.test(name)) {
+        gap = parseFloat(name.slice(7));
+        percent = true;
+      }
       if (/^gap-\d+(\.\d+)?$/.test(name)) gap = Number(name.slice(4)) * 4;
       if (/^gap-\[\d+px\]$/.test(name)) gap = parseInt(name.slice(5));
       if (name === 'gap-px') gap = 1;
@@ -46,13 +57,16 @@ function layout(attrs: Attributes, screens: readonly string[]) {
     const layout = attrs['fxLayout' + suffix]?.split(' ')[0];
     if (layout && /^(row|column)(-reverse)?$/.test(layout)) direction = layout;
     const size = attrs['fxLayoutGap' + suffix];
-    if (/^\d+px$/.test(size)) gap = parseInt(size);
+    if (/^\d+(?:\.\d+)?(?:px|%)$/.test(size)) {
+      gap = parseFloat(size);
+      percent = size.endsWith('%');
+    }
     const position = attrs['fxFlexOrder' + suffix];
     if (/^-?\d+$/.test(position)) order = Number(position);
     if ('fxHide' + suffix in attrs) hidden = attrs['fxHide' + suffix] !== 'false';
     if ('fxShow' + suffix in attrs) hidden = attrs['fxShow' + suffix] === 'false';
   }
-  return { direction, order, hidden, gap };
+  return { direction, order, hidden, gap, percent };
 }
 
 export function preview(panel: HTMLElement, html: string, width: number) {
@@ -72,7 +86,10 @@ export function preview(panel: HTMLElement, html: string, width: number) {
   const row = document.createElement('div');
   row.className = 'layout';
   row.style.flexDirection = container.direction;
-  row.style.gap = Math.min(40, container.gap) + 'px';
+  row.style.gap =
+    container.percent && container.direction.startsWith('row')
+      ? `min(40px, ${Math.min(100, container.gap)}%)`
+      : Math.min(40, container.gap) + 'px';
   items.forEach((child, i) => {
     const { order, hidden } = layout(child.attribs, screens);
     if (hidden) return;

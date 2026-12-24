@@ -55,6 +55,12 @@ test('playground copies migrated HTML and compares responsive layouts', { timeou
   expect(await page.locator('#after').innerText()).not.toContain('Projects');
   await page.getByRole('button', { name: 'Tablet' }).click();
   expect(await page.locator('#after').innerText()).toContain('Projects');
+  await page.selectOption('#example', 'bindings');
+  expect(await page.locator('#output').textContent()).toContain('[style.--fltt-grow]');
+  expect(await page.locator('#output').textContent()).toContain('gap-x-[10%]');
+  const gaps = await page.locator('.layout').evaluateAll(rows => rows.map(row => getComputedStyle(row).columnGap));
+  expect(gaps[0]).toContain('10%');
+  expect(gaps[1]).toBe(gaps[0]);
   await page.setViewportSize({ width: 375, height: 740 });
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.click('#guide');

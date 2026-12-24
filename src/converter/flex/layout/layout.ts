@@ -5,10 +5,17 @@ import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../..
 export const LAYOUT_VALUES = ['row', 'column', 'row-reverse', 'column-reverse'];
 export const INLINE = 'inline';
 
-export function convertFxLayoutToTailwind(element: Element, value: string, breakpoint: Breakpoint | undefined): void {
+export function convertFxLayoutToTailwind(
+  element: Element,
+  value: string,
+  breakpoint: Breakpoint | undefined,
+  base?: string,
+): void {
   const { direction, wrap } = validateFxLayoutValue(value);
-
-  addClasses(element, classesWithBreakpoint(`${direction} ${wrap}`, breakpoint));
+  // An active fxLayout replaces the entire flex-flow, including an omitted wrap mode.
+  const inherited = breakpoint && base && validateFxLayoutValue(base).wrap;
+  const reset = inherited && inherited !== 'flex-nowrap' ? 'flex-nowrap' : '';
+  addClasses(element, classesWithBreakpoint(`${direction} ${wrap || reset}`, breakpoint));
   delete element.attribs[flexLayoutAttribute('fxLayout', breakpoint)];
 }
 

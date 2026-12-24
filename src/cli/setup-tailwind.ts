@@ -3,48 +3,107 @@ import { join } from 'node:path';
 import { Change, readOptional } from '../migrator/file-migrator';
 import type { MigrationOptions } from '../migrator/migrator';
 import { installCommand } from '../util/package-manager';
+import type { TailwindPrefix } from '../util/prefix';
 import { planPackages } from './dependencies-update';
+import { addStyles, inspectStyles, rejectPrefix } from './stylesheet';
 
 function configStub(filename: string): string {
   const readStub = (name: string) => readFileSync(join(__dirname, '../../stubs', name), 'utf8');
   return readStub(filename).replace('__CONFIG__', readStub('config.js').replace('module.exports =', '').trim());
 }
 
-function addStyles(before: string, major: number, config: string, warnings: string[]) {
-  const eol = before.includes('\r\n') ? '\r\n' : '\n';
-  const lines: string[] = [];
-  if (major === 4) {
-    if (/^\s*@tailwind\b/m.test(before)) {
-      throw new Error('Found Tailwind 3 directives with Tailwind 4. Upgrade the stylesheet or use --templates-only.');
-    }
-    const match = /^\s*@import\s+['"]tailwindcss['"][^;]*;/m.exec(before);
-    const include = `@config "../${config}";`;
-    if (!match) lines.push('@import "tailwindcss";');
-    if (!/^\s*@config\b/m.test(before)) {
-      if (match) return before.replace(match[0], match[0] + eol + include);
-      lines.push(include);
-    }
-  } else {
-    const directives = ['base', 'components', 'utilities'].map(name => `@tailwind ${name};`);
-    const existing = before.split(/\r?\n/).map(line => line.trim());
-    const missing = directives.filter(line => !existing.includes(line));
-    if (missing.length === directives.length) lines.push(...directives);
-    else if (missing.length) warnings.push(`Partial Tailwind setup. Review missing directives: ${missing.join(' ')}`);
+function configPrefix(config: string, contents: string) {
+  // Never load the target's JS/TS. Keep only simple string literals, hiding
+  // comment-like characters in URLs and glob patterns before matching keys.
+  const source = contents.replace(
+    /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|`(?:\\.|[^`\\])*`|\/\*[\s\S]*?\*\/|\/\/[^\n]*/g,
+    token => {
+      if (token.startsWith('/')) return ' ';
+      const value = token.slice(1, -1);
+      return /^[\w-]*$/.test(value) ? `"${value}"` : '"?"';
+    },
+  );
+  if (/(?:\.\s*prefix|\[\s*"prefix"\s*\])\s*=(?!=)/.test(source)) {
+    rejectPrefix(config, 'Set the prefix directly in the exported config object.');
   }
-  return lines.length ? lines.join(eol) + eol + (before ? eol + before : '') : before;
+  // Plugin options and theme maps can have unrelated keys named prefix.
+  const exported = /(?:\bmodule\s*\.\s*exports\s*=|\bexport\s+default)\s*/.exec(source);
+  const target = exported && source.slice(exported.index + exported[0].length);
+  let object = target;
+  if (target && !target.startsWith('{')) {
+    const identifier = /^([\w$]+)\s*(?:;|$)/.exec(target)?.[1];
+    const declaration = Array.from(source.matchAll(/\bconst\s+([\w$]+)(?:\s*:\s*[\w.]+)?\s*=\s*(?=\{)/g)).find(
+      match => match[1] === identifier,
+    );
+    object = declaration ? source.slice(declaration.index + declaration[0].length) : null;
+  }
+  if (!object) {
+    if (/\bprefix\b|\.\.\./.test(source)) rejectPrefix(config, 'Cannot identify the exported config object.');
+    return;
+  }
+  let unresolvedSpread = false;
+  const key = /^\s*(?:get\s+)?(?:prefix|"prefix"|\[\s*"prefix"\s*\])(?=\s*[:,}(])/;
+  let depth = 0;
+  let prefix: string | undefined;
+  for (const match of object.matchAll(/[{}()[\],]/g)) {
+    if ('}])'.includes(match[0])) {
+      if (--depth === 0) break;
+      continue;
+    }
+    if ('{[('.includes(match[0])) depth++;
+    if (depth !== 1) continue;
+    const rest = object.slice(match.index + 1);
+    if (/^\s*\.\.\./.test(rest)) unresolvedSpread = true;
+    const property = key.exec(rest);
+    if (!property) continue;
+    const value = /^\s*:\s*"([\w-]*)"(?:\s+as\s+const)?\s*[,}]/.exec(rest.slice(property[0].length))?.[1];
+    if (value === undefined) rejectPrefix(config, 'Use a static string with letters, digits, underscores or hyphens.');
+    if (prefix !== undefined && prefix !== value) rejectPrefix(config, 'Conflicting config prefixes.');
+    prefix = value;
+    unresolvedSpread = false;
+  }
+  if (unresolvedSpread) rejectPrefix(config, 'A spread may override the prefix. Set the prefix last.');
+  return prefix;
 }
 
-export function setupTailwind(root: string, changes: Change[], warnings: string[], options: MigrationOptions) {
+// Inspect the configuration once before conversion. Package removal must wait
+// until all template and inline-reference warnings have been collected.
+export function inspectTailwind(root: string) {
   const manifest = readOptional(root, 'package.json');
   if (!manifest || !lstatSync(join(root, 'src'), { throwIfNoEntry: false })?.isDirectory()) {
     throw new Error('Expected a package.json and src/ directory. Use --templates-only for standalone templates.');
   }
-  const { major, changed, packageManager } = planPackages(manifest, changes, warnings, options.tailwind);
   const entries = readdirSync(root);
-  const config =
-    entries.find(name => /^tailwind\.config\.[cm]?[jt]s$/.test(name)) ??
-    `tailwind.config.${options.configExtension ?? (major === 4 ? 'cjs' : 'js')}`;
-  const existing = readOptional(root, config);
+  const configs = entries.filter(name => /^tailwind\.config\.[cm]?[jt]s$/.test(name));
+  if (configs.length > 1) throw new Error('Multiple Tailwind configs found. Keep one root config before migrating.');
+  const name = configs[0];
+  const existing = name && readOptional(root, name);
+  const jsPrefix = existing && configPrefix(name, existing);
+  const styles =
+    readdirSync(join(root, 'src')).find(name => /^styles\.(css|scss|sass|less)$/.test(name)) ?? 'styles.css';
+  const file = 'src/' + styles;
+  const before = readOptional(root, file);
+  const css = styles.endsWith('.css') ? inspectStyles(before ?? '', file) : undefined;
+  let prefix: TailwindPrefix | undefined;
+  if (jsPrefix && css?.prefix) rejectPrefix(name, `Conflicting prefixes in ${name} and ${file}.`);
+  if (jsPrefix) prefix = { major: 3, prefix: jsPrefix };
+  if (css?.prefix) prefix = { major: 4, prefix: css.prefix };
+  return { root, manifest, entries, name, existing, file, before, css, prefix };
+}
+
+export function setupTailwind(
+  setup: ReturnType<typeof inspectTailwind>,
+  changes: Change[],
+  warnings: string[],
+  options: MigrationOptions,
+) {
+  const { root, manifest, entries, name, existing, file, before, css, prefix } = setup;
+  const { major, changed, packageManager } = planPackages(manifest, changes, warnings, options.tailwind);
+  if (prefix && prefix.major !== major) {
+    if (major === 4) rejectPrefix(name, 'Use prefix(...) on the Tailwind 4 CSS import.');
+    rejectPrefix(file, 'Set the prefix in the Tailwind 3 config.');
+  }
+  const config = name ?? `tailwind.config.${options.configExtension ?? (major === 4 ? 'cjs' : 'js')}`;
   if (existing === undefined) changes.push({ file: config, before: undefined, after: configStub(config) });
   else if (!existing.includes('gt-xs') || !existing.includes('lt-md')) {
     warnings.push(`Check ${config} for Flex-Layout breakpoint aliases. Existing config was preserved.`);
@@ -63,16 +122,15 @@ export function setupTailwind(root: string, changes: Change[], warnings: string[
     }
   }
 
-  const styles =
-    readdirSync(join(root, 'src')).find(name => /^styles\.(css|scss|sass|less)$/.test(name)) ?? 'styles.css';
-  const file = 'src/' + styles;
-  const before = readOptional(root, file);
-  if (major === 4 && !styles.endsWith('.css')) {
-    warnings.push(
-      `${file}: configure Tailwind 4 in a separate global CSS file with @import "tailwindcss"; and @config "../${config}";`,
-    );
+  if (!css) {
+    // A CSS parser cannot safely determine insertion points in Sass or Less.
+    const directives =
+      major === 4
+        ? `@import "tailwindcss"; and @config "../${config}";`
+        : '@tailwind base; @tailwind components; @tailwind utilities;';
+    warnings.push(`${file}: configure Tailwind ${major} in a separate global CSS file with ${directives}`);
   } else {
-    const after = addStyles(before ?? '', major, config, warnings);
+    const after = addStyles(css, major, config, warnings);
     if (after !== before) changes.push({ file, before, after });
     if (before === undefined) warnings.push('Register src/styles.css as a global stylesheet in the Angular build.');
   }

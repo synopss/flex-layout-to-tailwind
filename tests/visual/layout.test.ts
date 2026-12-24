@@ -28,7 +28,7 @@ beforeAll(async () => {
   const cli = join(import.meta.dirname, '../../dist/main.js');
   execFileSync(process.execPath, [cli, '--templates-only', '--input', project], { cwd: project, timeout: 30000 });
   migrated = readFileSync(template, 'utf8');
-  expect(migrated).not.toMatch(/\bfx(?:Layout|Flex|Hide|Show)/);
+  expect(migrated).not.toMatch(/\b(?:fx(?:Layout|Flex|Hide|Show|Grow|Shrink)|gd(?:Inline|Columns))/);
 
   const config = createRequire(import.meta.url)('../../stubs/config.js');
   const plugin = tailwindcss({ ...config, content: [{ raw: migrated, extension: 'html' }] });
@@ -66,6 +66,8 @@ async function render(legacy: boolean) {
       section > div + div { background: skyblue; }
       /* Keep the original cards screenshot isolated. The fixed width makes 10% spacing measurable on both axes. */
       #responsive { width: 320px; margin-top: 160px; }
+      #wrapping { width: 160px; }
+      #wrapping > i { width: 110px; height: 40px; }
       ${legacy ? '' : utilities}
     `,
   });
@@ -92,9 +94,13 @@ function measureResponsive(page: Page) {
     const nested = style('nested');
     const offset = style('offset');
     const gap = style('gap');
-    const [first, second] = Array.from(document.getElementById('gap')!.children, child =>
-      child.getBoundingClientRect(),
-    );
+    const children = (id: string) =>
+      Array.from(document.getElementById(id)!.children, child => child.getBoundingClientRect());
+    const [first, second] = children('gap');
+    const [start, offsetChild] = children('gap-offset');
+    const [right, left] = children('gap-reverse');
+    const [a, b] = children('hidden-gap');
+    const [last, firstInOrder] = children('ordered-gap');
     const column = gap.flexDirection === 'column';
     return {
       hiddenDisplay: style('hidden-layout').display,
@@ -103,6 +109,23 @@ function measureResponsive(page: Page) {
       overlap: { display: overlap.display, direction: overlap.flexDirection },
       nested: { display: nested.display, direction: nested.flexDirection, justify: nested.justifyContent },
       offset: { top: offset.marginTop, left: offset.marginLeft },
+      hiddenGap: b.left - a.right,
+      orderedGap: last.left - firstInOrder.right,
+      inlineStyle: style('inline-style').display,
+      inlineRestore: style('inline-restore').display,
+      falseText: style('false-text').display,
+      emptyText: style('empty-text').display,
+      boundHide: style('bound-hide').display,
+      boundGrid: style('bound-grid').display,
+      item: [style('bound-item').flexGrow, style('bound-item').flexShrink, style('bound-item').maxWidth],
+      length: [style('bound-length').minWidth, style('bound-length').maxWidth],
+      gapWithOffset: offsetChild.left - start.right,
+      reversedGap: right.left - left.right,
+      wrapping: { wrap: style('wrapping').flexWrap, height: style('wrapping').height },
+      inlineDisplay: style('shown-inline').display,
+      columnSizes: children('column-sizes').map(rect => rect.height),
+      fixedSizes: children('fixed-sizes').map(rect => rect.width),
+      responsiveSizes: children('responsive-sizes').map(rect => rect.width),
       gap: {
         direction: gap.flexDirection,
         x: second.left - (column ? first.left : first.right),
@@ -147,6 +170,23 @@ test.for([375, 599, 600, 768, 959, 960, 1024, 1279, 1280, 1440])(
         overlap: { display: 'flex', direction: xs || (width >= 960 && width < 1280) ? 'row' : 'column' },
         nested: { display: 'flex', direction: 'row', justify: 'center' },
         offset: { top: xs ? '8px' : '0px', left: '0px' },
+        hiddenGap: 32,
+        orderedGap: 32,
+        inlineStyle: xs ? 'none' : 'inline-block',
+        inlineRestore: xs ? 'inline-block' : 'none',
+        falseText: 'none',
+        emptyText: 'none',
+        boundHide: 'none',
+        boundGrid: 'inline-grid',
+        item: ['2', '1', '50%'],
+        length: ['100px', '100px'],
+        gapWithOffset: 40,
+        reversedGap: 32,
+        wrapping: xs ? { wrap: 'nowrap', height: '40px' } : { wrap: 'wrap', height: '80px' },
+        inlineDisplay: xs ? 'inline' : 'none',
+        columnSizes: [100, 300],
+        fixedSizes: [100, 300],
+        responsiveSizes: xs ? [100, 220] : [0, 320],
         gap: { direction: xs ? 'column' : 'row', x: xs ? 0 : 32, y: xs ? 32 : 0 },
       });
     expect(await measureResponsive(after)).toEqual(await measureResponsive(before));
@@ -154,3 +194,35 @@ test.for([375, 599, 600, 768, 959, 960, 1024, 1279, 1280, 1440])(
     expect(actualPixels.equals(expectedPixels), 'Screenshots differ. See artifacts/' + width).toBe(true);
   },
 );
+
+test('keeps main-axis bounds in sync as grow and shrink change at runtime', async () => {
+  for (const [grow, shrink] of [
+    ['0', '1'],
+    ['0', '0'],
+    ['2', '0'],
+    ['2', '1'],
+  ]) {
+    const read = (page: Page) =>
+      page.evaluate(
+        ([grow, shrink]) => {
+          fixture.changeFactors(grow, shrink);
+          return ['bound-item', 'bound-length'].map(id => {
+            const item = document.getElementById(id)!;
+            const style = getComputedStyle(item);
+            return {
+              grow: style.flexGrow,
+              shrink: style.flexShrink,
+              basis: style.flexBasis,
+              min: style.minWidth,
+              max: style.maxWidth,
+              width: item.getBoundingClientRect().width,
+            };
+          });
+        },
+        [grow, shrink],
+      );
+    const [reference, migrated] = await Promise.all([read(before), read(after)]);
+    expect(reference[0]).toMatchObject({ grow, shrink });
+    expect(migrated).toEqual(reference);
+  }
+});

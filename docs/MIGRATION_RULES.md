@@ -1,8 +1,8 @@
 # Template migration rules
 
-FLTT converts literal directives in external templates. It edits individual attributes in the original markup, keeping existing class tokens, comments, entities, Angular expressions and control flow intact. Markup inside a quoted `@let` value stays part of that string. It skips `script`, `style`, `textarea`, `title` and `ngNonBindable` subtrees.
+FLTT converts literal directives in external templates. It edits individual attributes in the original markup, keeping existing class tokens, comments, entities, Angular expressions and control flow intact. Quoted markup in interpolations, `@let` values and control-flow expressions such as `@else if` stays part of the expression. If an expression is unbalanced, FLTT warns and leaves the template unchanged. It skips `script`, `style`, `textarea`, `title` and `ngNonBindable` subtrees.
 
-Check the report for remaining directives. FLTT leaves bindings such as `[fxLayout]` and `bind-fxHide`, interpolated values such as `fxFlex="{{ size }}"`, unknown breakpoints and unsupported CSS expressions for manual migration. Warnings name attributes without printing their values. If a changed opening tag contains duplicate attributes, FLTT leaves the template unchanged and reports the ambiguity.
+Check the report for remaining directives. FLTT leaves bindings such as `[fxLayout]` and open-ended `[fxFlex]`, interpolated values such as `fxFlex="{{ size }}"`, unknown breakpoints and unsupported CSS expressions for manual migration. Warnings name attributes without printing their values. If a changed opening tag contains duplicate attributes, FLTT leaves the template unchanged and reports the ambiguity.
 
 ## Examples
 
@@ -17,22 +17,39 @@ The table gives representative class tokens. Existing classes, parent direction 
 | `fxLayoutGap="18px"` | `flex gap-[18px]` |
 | `fxLayoutGap="20px grid"` | `flex -mr-5 -mb-5` on the container, `pr-5 pb-5` on direct children |
 | `fxFlex` | `flex-1` |
-| `fxFlex="50"` | `basis-1/2` |
-| `fxFlex="100px"` | `basis-[100px]` |
-| `fxFlex="1 1 50%"` | `grow shrink basis-1/2` |
+| `fxFlex="50"` | `grow shrink basis-full max-w-[50%] box-border` |
+| `fxFlex="100px"` | `grow shrink basis-[100px] min-w-[100px] max-w-[100px] box-border` |
+| `fxFlex="1 1 50%"` | `grow shrink basis-full max-w-[50%] box-border` |
 | `fxFlex fxGrow="1" fxShrink="1"` | `grow shrink basis-0` |
 | `fxFlexAlign="end"` | `self-end` |
 | `fxFlexOrder="-2"` | `-order-2` |
 | `fxFlexOffset="8px"` | `ml-2` by default, `mt-2` under a `flex-col` parent |
 | `fxFill` or `fxFlexFill` | `h-full w-full min-h-full min-w-full` |
 | `fxHide` or `fxShow="false"` | `hidden` |
-| `fxShow` or `fxHide="false"` | `block` |
+| `fxShow` or `fxHide="false"` | `[display:revert]` |
 
-Use `fxGrow` and `fxShrink` alongside `fxFlex`. A three-part `fxFlex` value supplies its own grow and shrink factors. FLTT resolves visibility and layout together. A hidden container stays hidden when its direction changes. Showing it restores its active flex, inline-flex or grid display. An element with only visibility directives falls back to `block` when shown. An aligned child uses its own direction independently of its parent.
+## Angular bindings
+
+FLTT considers a sizing directive and its inputs as one group, including responsive owners. A simple property binding can stay dynamic without the original Angular directive.
+
+```html
+<div fxFlex="50" [fxGrow]="grow"></div>
+<!-- After migration -->
+<div class="grow-[var(--fltt-grow)] shrink basis-full max-w-[50%] box-border" [style.--fltt-grow]="grow || '1'"></div>
+```
+
+- A grow or shrink factor can be a literal, a property path such as `item.grow`, or a single interpolated property. The converter recognizes bracket, `bind-` and Angular `data-` binding forms. It uses CSS custom properties for runtime factors. As in Flex-Layout, numeric zero supplied through a property binding falls back to one, while the string `'0'` disables the factor.
+- A bound basis can be a literal or a simple choice like `[fxFlex]="compact ? 100 : 50"`. Conditional `[class]` expressions contain complete utility names so Tailwind can discover both outcomes. A three-part literal basis supplies its own factors.
+- Standalone `[fxShow]` and `[fxHide]` predicates become Angular class bindings. FLTT preserves Flex-Layout's treatment of the string `'false'` and the empty string. A dynamic input mixed with competing visibility or display rules requires review.
+- If a value can be any basis at runtime, needs a pipe or method for sizing, or conflicts with an existing class or sizing binding, FLTT keeps the affected group and warns. Unrelated attributes such as `fxFlexOrder` can still migrate.
+
+The sizing examples assume a nonwrapping row. Percentage sizes normally cap the item's width. A wrapped row uses the exact percentage as its basis for line breaking. Fixed lengths can set both minimum and maximum sizes. Column layouts use height instead, and responsive changes clear obsolete bounds. Check parents whose direction comes from dynamic bindings or external CSS.
+
+FLTT resolves visibility and layout together. A hidden container stays hidden when its direction changes. Showing it restores its active flex or grid display. With visibility alone, `[display:revert]` restores the browser default, so a `span` remains inline. Check custom styles that override that default. A simple inline display declaration or display utility stays intact. For example, `<span fxHide.xs style="display:inline-block">` becomes `<span class="xs:!hidden" style="display:inline-block">`. Showing the span after a base hide uses `xs:!inline-block`. Dynamic display bindings, competing declarations and `!important` styles need manual review.
 
 ## Grid containers
 
-The following literals work with or without a breakpoint suffix.
+The following literals work with or without a breakpoint suffix. FLTT converts `gdInline` with its grid owner. A bare `gdInline` gives `inline-grid`, while a property like `[gdInline]="inline"` switches between `inline-grid` and `grid` at runtime. Unsupported grid inputs or competing layouts leave the group for review.
 
 | Input | Added classes |
 | --- | --- |
@@ -56,6 +73,14 @@ FLTT emits base classes first, then prefixes each responsive utility with its br
 
 The [generated screens](../stubs/config.js) define bounded ranges. For example, `xs` ends at 599px, `sm` spans 600–959px and `gt-sm` starts at 960px. FLTT keeps nonoverlapping aliases. When ranges overlap, the [breakpoint helpers](../src/util/breakpoint.ts) apply Angular priority within each screen. For example, `fxLayout.gt-xs="column" fxLayout.md="row"` produces columns on `sm`, `lg` and `xl` and a row on `md`. This prevents a broader CSS rule from overriding the exact screen. Overlapping groups with unsupported literals remain for manual review. If a target already has a Tailwind config, check its screen definitions because setup leaves the existing config in place.
 
-The parent’s active direction determines a child's offset. With `fxLayout="row" fxLayout.xs="column"`, a child with `fxFlexOffset.xs="8px"` receives `xs:mt-2`. Percentage spacing follows the container's direction. A base `fxLayoutGap="10%"` on that container uses `space-x-[10%]`, then `xs:space-x-0 xs:space-y-[10%]` to clear the horizontal spacing on phones.
+The parent’s active direction determines a child's offset. With `fxLayout="row" fxLayout.xs="column"`, a child with `fxFlexOffset.xs="8px"` receives `xs:mt-2`. Switching from `fxLayout="row wrap"` to `fxLayout.xs="row"` adds `xs:flex-nowrap`.
+
+Nonwrapping rows use `gap-x-[10%]` for `fxLayoutGap="10%"`. The browser applies spacing between visible items in visual order, including when a child is hidden on phones. Columns and wrapping layouts use trailing margins to preserve width-relative percentages and line breaks. FLTT clears stale spacing when the layout changes. It warns when margins cannot safely account for visibility, order, reverse offsets or a change between ordinary and grid spacing.
 
 Check the rendered layout on both sides of breakpoint boundaries, especially when overriding direction, spacing or visibility. A second migration should leave the template byte-for-byte unchanged.
+
+## Tailwind prefixes
+
+Standard project setup reads a static `prefix` from the exported Tailwind 3 config object or a Tailwind 4 `prefix(...)` declaration on a theme or theme-bearing import. Existing class names are left alone. With `tw-` in v3, `xs:flex-col` becomes `xs:tw-flex-col`. With `prefix(tw)` in v4, it becomes `tw:xs:flex-col`. This also applies to the utility names in generated Angular bindings.
+
+The CLI does not execute config code or follow imports to infer a prefix. Resolve ambiguous declarations and incompatible Tailwind versions before applying changes. A template-only migration skips project inspection and uses unprefixed utilities.

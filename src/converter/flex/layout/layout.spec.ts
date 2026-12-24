@@ -110,4 +110,11 @@ describe('fxLayout directive migration', () => {
   it('should convert fxLayout with breakpoint', () => {
     expectValidConversion(`<div fxLayout.xs></div>`, 'xs:flex xs:flex-row');
   });
+
+  it.each(['wrap', 'wrap-reverse'])('resets inherited %s only when the responsive layout omits wrapping', wrap => {
+    expectValidConversion(
+      `<div fxLayout="row ${wrap}" fxLayout.xs="row" fxLayout.md="column wrap"></div>`,
+      `flex flex-row flex-${wrap} xs:flex xs:flex-row xs:flex-nowrap md:flex md:flex-col md:flex-wrap`,
+    );
+  });
 });
