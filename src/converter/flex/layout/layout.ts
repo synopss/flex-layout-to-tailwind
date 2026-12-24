@@ -1,19 +1,15 @@
-import { Cheerio, Element } from 'cheerio';
+import { type Element } from 'domhandler';
+import { addClasses } from '../../../util/html';
 import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
 
 export const LAYOUT_VALUES = ['row', 'column', 'row-reverse', 'column-reverse'];
 export const INLINE = 'inline';
 
-export function convertFxLayoutToTailwind(
-  $element: Cheerio<Element>,
-  value: string,
-  breakpoint: Breakpoint | undefined,
-): void {
+export function convertFxLayoutToTailwind(element: Element, value: string, breakpoint: Breakpoint | undefined): void {
   const { direction, wrap, flex } = validateFxLayoutValue(value);
 
-  $element
-    .addClass(classesWithBreakpoint(`${flex} ${direction} ${wrap}`, breakpoint))
-    .removeAttr(flexLayoutAttribute('fxLayout', breakpoint));
+  addClasses(element, classesWithBreakpoint(`${flex} ${direction} ${wrap}`, breakpoint));
+  delete element.attribs[flexLayoutAttribute('fxLayout', breakpoint)];
 }
 
 export function validateFxLayoutValue(value: string) {

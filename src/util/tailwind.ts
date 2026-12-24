@@ -13,12 +13,13 @@ export function isArbitraryValue(value: string): boolean {
 }
 
 export function toTailwindValue(value: string, percentToFraction: boolean = false): string {
-  if (value === '' || !isArbitraryValue(value) || value === undefined) {
+  if (value === '0') return '0';
+  if (!isArbitraryValue(value)) {
     return '';
   }
 
   if (value.endsWith('px')) {
-    const numberValue = parseInt(value);
+    const numberValue = parseFloat(value);
     const possibleTailwindNumber = numberValue / 4;
 
     if (TAILWIND_DEFAULT_SPACING_VALUES.includes(possibleTailwindNumber)) {
@@ -38,16 +39,17 @@ export function toTailwindValue(value: string, percentToFraction: boolean = fals
 
 // Looks ugly, might find a nicer way to do that in the futur
 function percentageToFraction(percentage: string): string {
-  if (percentage.startsWith('33.3')) {
+  if (/^33\.3+%$/.test(percentage)) {
     return '1/3';
   }
 
-  if (percentage.startsWith('66.6')) {
+  if (/^66\.6+%$/.test(percentage)) {
     return '2/3';
   }
 
   const denominator = 100;
-  const numerator = parseInt(percentage);
+  const numerator = parseFloat(percentage);
+  if (!Number.isInteger(numerator) || numerator > 100) return `[${percentage}]`;
   const gcdValue = gcd(numerator, denominator);
   const simplifiedNumerator = numerator / gcdValue;
   const simplifiedDenominator = denominator / gcdValue;

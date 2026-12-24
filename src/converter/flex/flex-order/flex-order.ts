@@ -1,16 +1,16 @@
-import { Cheerio, Element } from 'cheerio';
+import { type Element } from 'domhandler';
+import { addClasses } from '../../../util/html';
 import { Breakpoint, classWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
 
 export function convertFxFlexOrderToTailwind(
-  $element: Cheerio<Element>,
+  element: Element,
   value: string,
   breakpoint: Breakpoint | undefined,
 ): void {
   const classValue = validateFxFlexOrderValue(value);
 
-  $element
-    .addClass(classWithBreakpoint(classValue, breakpoint))
-    .removeAttr(flexLayoutAttribute('fxFlexOrder', breakpoint));
+  addClasses(element, classWithBreakpoint(classValue, breakpoint));
+  delete element.attribs[flexLayoutAttribute('fxFlexOrder', breakpoint)];
 }
 
 function validateFxFlexOrderValue(value: string): string {

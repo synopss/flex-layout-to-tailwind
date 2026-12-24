@@ -1,18 +1,18 @@
-import { Cheerio, Element } from 'cheerio';
+import { type Element } from 'domhandler';
+import { addClasses, parentClasses } from '../../../util/html';
 import { Breakpoint, classWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
 import { TAILWIND_COLUMN_VALUES, toTailwindValue } from '../../../util/tailwind';
 
 export function convertFxFlexOffsetToTailwind(
-  $element: Cheerio<Element>,
+  element: Element,
   value: string,
   breakpoint: Breakpoint | undefined,
 ): void {
   const classValue = validateFxFlexOffsetValue(value);
-  const marginPrefix = validateParent($element);
+  const marginPrefix = validateParent(element);
 
-  $element
-    .addClass(classWithBreakpoint(`${marginPrefix}-${classValue}`, breakpoint))
-    .removeAttr(flexLayoutAttribute('fxFlexOffset', breakpoint));
+  addClasses(element, classWithBreakpoint(`${marginPrefix}-${classValue}`, breakpoint));
+  delete element.attribs[flexLayoutAttribute('fxFlexOffset', breakpoint)];
 }
 
 function validateFxFlexOffsetValue(value: string): string {
@@ -26,8 +26,8 @@ function validateFxFlexOffsetValue(value: string): string {
   return toTailwindValue(value);
 }
 
-function validateParent($element: Cheerio<Element>): string {
-  const parent = $element.parent().attr('class')?.split(' ') ?? [];
+function validateParent(element: Element): string {
+  const parent = parentClasses(element);
   if (parent.some(x => TAILWIND_COLUMN_VALUES.includes(x))) {
     return 'mt';
   }

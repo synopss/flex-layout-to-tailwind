@@ -1,59 +1,59 @@
-import { Cheerio, Element } from 'cheerio';
+import { type Element } from 'domhandler';
+import { addClasses } from '../../../util/html';
 import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
 import { toTailwindValue } from '../../../util/tailwind';
 
 export function convertFxFlexToTailwind(
-  $element: Cheerio<Element>,
+  element: Element,
   value: string,
   fxGrow: string,
   fxShrink: string,
   breakpoint: Breakpoint | undefined,
 ): void {
   if (!value && !(fxGrow || fxShrink)) {
-    updateElement($element, 'flex-1', breakpoint);
+    updateElement(element, 'flex-1', breakpoint);
     return;
   }
 
   if (value === '1 1 0%') {
-    updateElement($element, 'flex-1', breakpoint);
+    updateElement(element, 'flex-1', breakpoint);
     return;
   }
 
   if (value === '1 1 auto' || (value === 'auto' && !(fxGrow || fxShrink))) {
-    updateElement($element, 'flex-auto', breakpoint);
+    updateElement(element, 'flex-auto', breakpoint);
     return;
   }
 
   if (value === '0 1 auto' || value === 'initial' || value === 'nogrow') {
-    updateElement($element, 'flex-initial', breakpoint);
+    updateElement(element, 'flex-initial', breakpoint);
     return;
   }
 
   if (value === '0 0 auto' || value === 'none') {
-    updateElement($element, 'flex-none', breakpoint);
+    updateElement(element, 'flex-none', breakpoint);
     return;
   }
 
   if (value === 'grow') {
-    updateElement($element, 'basis-full', breakpoint);
+    updateElement(element, 'basis-full', breakpoint);
     return;
   }
 
   if (value === 'noshrink') {
-    updateElement($element, 'grow shrink-0 basis-auto', breakpoint);
+    updateElement(element, 'grow shrink-0 basis-auto', breakpoint);
     return;
   }
 
   const { grow, shrink, basis } = validateFxFlexValue(value, fxGrow, fxShrink);
-  updateElement($element, `${grow} ${shrink} ${basis}`, breakpoint);
+  updateElement(element, `${grow} ${shrink} ${basis}`, breakpoint);
 }
 
-function updateElement($element: Cheerio<Element>, classes: string, breakpoint: Breakpoint | undefined): void {
-  $element
-    .addClass(classesWithBreakpoint(classes, breakpoint))
-    .removeAttr(flexLayoutAttribute('fxFlex', breakpoint))
-    .removeAttr(flexLayoutAttribute('fxGrow', breakpoint))
-    .removeAttr(flexLayoutAttribute('fxShrink', breakpoint));
+function updateElement(element: Element, classes: string, breakpoint: Breakpoint | undefined): void {
+  addClasses(element, classesWithBreakpoint(classes, breakpoint));
+  delete element.attribs[flexLayoutAttribute('fxFlex', breakpoint)];
+  delete element.attribs[flexLayoutAttribute('fxGrow', breakpoint)];
+  delete element.attribs[flexLayoutAttribute('fxShrink', breakpoint)];
 }
 
 function validateFxFlexValue(value: string, fxGrow: string, fxShrink: string) {
@@ -80,28 +80,25 @@ function validateGrowValue(value: string): string {
   if (!value) {
     return '';
   }
-  const numberValue = parseInt(value);
+  const numberValue = Number(value);
   if (numberValue === 1) {
     return 'grow';
   }
-  if (numberValue > 1) {
+  if (numberValue !== 0) {
     return `grow-[${numberValue}]`;
   }
   return `grow-${numberValue}`;
 }
 
 function validateShrinkValue(value: string): string {
-  if (/\d$/.test(value)) {
-    value += '%';
-  }
   if (!value) {
     return '';
   }
-  const numberValue = parseInt(value);
+  const numberValue = Number(value);
   if (numberValue === 1) {
     return 'shrink';
   }
-  if (numberValue > 1) {
+  if (numberValue !== 0) {
     return `shrink-[${numberValue}]`;
   }
   return `shrink-${numberValue}`;
@@ -117,7 +114,7 @@ function validateBasisValue(value: string): string {
   if (value === 'auto') {
     return 'basis-auto';
   }
-  if (parseInt(value) === 100) {
+  if (value === '100%') {
     return 'basis-full';
   }
   return `basis-${toTailwindValue(value, true)}`;

@@ -1,44 +1,57 @@
 # FLTT (Flex-Layout to Tailwind)
 
-This CLI helps you to migrate projects from the deprecated Angular Flex-Layout library to tailwindcss utility classes.
-This package has for goal to cover all cases seen in the Angular Flex-Layout library.
+FLTT converts Angular Flex-Layout directives in HTML templates into Tailwind CSS utilities. For example, `<div fxLayout="row" fxLayout.xs="column">` becomes `<div class="flex flex-row xs:flex xs:flex-col">`. The generated Tailwind configuration defines `xs` as a screen up to 599 px wide.
 
-**:construction: This project is still under development. Use it at your own risks. :construction:**
+**Start with a dry run on a recoverable copy.** Review warnings, Angular imports and the resulting layout before removing Flex-Layout. See the [migration rules](docs/MIGRATION_RULES.md) and [file and installation precautions](docs/SECURITY.md).
 
-## Installation
+## Try the current checkout
 
-Install the package globally using npm:
-```bash
-npm i -g flex-layout-to-tailwind
+Use Node.js 22.12+ on the 22 line or Node.js 24 and npm. From this repository, build and preview changes to a separate project.
+
+```sh
+npm ci
+npm run build
+node dist/main.js --input ../my-app --dry-run --json
 ```
+
+Run `npm run playground` to experiment with editable templates, responsive layout diagrams and conversion warnings in a browser. The [playground](docs/DESIGN.md#playground) uses the CLI converter locally. Its diagrams illustrate the first container. Check actual rendering in your app.
 
 ## Usage
 
-You can use the CLI using:
-```bash
-fltt
+The npm package installs the `fltt` command with `npm install -g flex-layout-to-tailwind`. Released versions may differ from this checkout. Substitute `node dist/main.js` for `fltt` when using the local build.
+
+```sh
+fltt --input ../my-app --dry-run
+fltt --input ../my-app --skip-install
+fltt --input ../my-app/src/card.html
+fltt --input ../templates --templates-only
 ```
 
-Or you can directly provide the input of your project as an option:
-```bash
-fltt --input ./path/to/your/project
-```
+Each example is a separate operation. A single `.html` or `.htm` file, an Nx workspace or `--templates-only` converts templates without changing dependencies or configuration. Directory traversal respects the root `.gitignore` and skips links and common generated directories.
 
-You can also add debug option:
-```bash
-fltt --input ./path/to/your/project --debug
-```
+For a standard project with `package.json` and `src/`, FLTT also plans dependency, Tailwind configuration and global stylesheet changes. It preserves existing configuration files and warns about setup that needs review. When the manifest changes, it runs the package manager selected by `packageManager` or a lockfile, defaulting to npm. Use `--skip-install` to review and install manually. A failed install triggers a best-effort rollback of FLTT edits. Package scripts and lockfile changes can remain.
 
-You can also install dependencies by force if dependencies are not matching (by default this flag is false):
-```bash
-fltt --input ./path/to/your/project --forceInstallDependencies
-```
+| Option | Behavior |
+| --- | --- |
+| `-I, --input <path>` | Select a project or template. An interactive terminal can prompt for this path. |
+| `--dry-run` | List planned changes without writing files or installing packages. |
+| `--json` | Print a [machine-readable report](docs/DESIGN.md#cli) with paths and warnings. |
+| `--templates-only` | Skip project setup. |
+| `--tailwind 3` or `--tailwind 4` | Select a new setup. Defaults to 4 for Angular 19+ and 3 otherwise. Conflicts with an existing different major fail before writing. |
+| `--config-extension js\|cjs\|ts` | Choose a new config format. Defaults to JS for v3 and CommonJS for v4. |
+| `--skip-install` | Apply edits and defer installation. |
+| `-F, --forceInstallDependencies` | Force installation even for an unchanged manifest. Incompatible with `--skip-install`. |
+| `-D, --debug` | Include skipped paths in the text report. |
+
+Angular bindings and unsupported directives may still need Flex-Layout. FLTT leaves unresolved attributes for review and keeps the dependency when it detects remaining references. Inspect inline TypeScript templates manually. For Tailwind 4 with Sass or Less, configure a separate global CSS file as directed by the warning.
+
+For tests, browser checks, benchmarks and automation, see [Contributing](CONTRIBUTING.md#local-verification).
 
 ## Status
 
 Flex-Layout has two APIs: a static and a responsive one. The first one is used to handle fixed values, the second one adds breakpoints to handle responsiveness.
 
-This following tables show all attributes covered by the migration from this CLI.
+The following tables show the directive families covered by the CLI. See the [migration rules](docs/MIGRATION_RULES.md) for examples and breakpoint ranges.
 
 ### API for DOM containers
 
@@ -51,17 +64,19 @@ This following tables show all attributes covered by the migration from this CLI
 | gdAlignRows           | :x:                | :x:                |
 | gdAreas               | :x:                | :x:                |
 | gdAuto                | :x:                | :x:                |
-| gdColumns             | :x:                | :x:                |
-| gdGap                 | :x:                | :x:                |
+| gdColumns             | Literal tracks     | Literal tracks     |
+| gdGap                 | One or two lengths | One or two lengths |
 | gdGridAlign           | :x:                | :x:                |
-| gdRows                | :x:                | :x:                |
+| gdRows                | Literal tracks     | Literal tracks     |
 
+See the [grid examples](docs/MIGRATION_RULES.md#grid-containers) for supported track syntax. FLTT leaves bindings and unsupported values in place for manual review.
 
 ### API for DOM elements
 
 | Flex-Layout Attribute    | Static API         | Responsive API     |
 |--------------------------|--------------------|--------------------|
-| fxFlex, fxGrow, fxShrink | :white_check_mark: | :white_check_mark: |
+| fxFlex                   | :white_check_mark: | :white_check_mark: |
+| fxGrow, fxShrink         | With fxFlex        | With fxFlex        |
 | fxFlexOrder              | :white_check_mark: | :white_check_mark: |
 | fxFlexOffset             | :white_check_mark: | :white_check_mark: |
 | fxFlexAlign              | :white_check_mark: | :white_check_mark: |
@@ -83,11 +98,11 @@ This following tables show all attributes covered by the migration from this CLI
 
 ## Contributing
 
-Want to report a bug or contribute some code? Amazing! Please read up on our guidelines for [contributing](https://github.com/synopss/migrate-angular-flex-to-tailwind/blob/main/CONTRIBUTING.md).
+See the [contributor guide](CONTRIBUTING.md) to run the CLI, verify a migration and compile the Angular fixture. The [architecture guide](docs/ARCHITECTURE.md) shows how a project moves through the CLI.
 
 ## Code of Conduct
 
-Please read and follow our [Code of Conduct](https://github.com/synopss/migrate-angular-flex-to-tailwind/blob/main/CODE_OF_CONDUCT.md).
+Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

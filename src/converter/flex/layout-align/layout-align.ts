@@ -1,4 +1,5 @@
-import { Cheerio, Element } from 'cheerio';
+import { type Element } from 'domhandler';
+import { addClasses, parentClasses } from '../../../util/html';
 import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
 import {
   TAILWIND_COLUMN_VALUES,
@@ -8,16 +9,15 @@ import {
 } from '../../../util/tailwind';
 
 export function convertFxLayoutAlignToTailwind(
-  $element: Cheerio<Element>,
+  element: Element,
   value: string,
   breakpoint: Breakpoint | undefined,
 ): void {
   const { mainAxis, crossAxis } = validateFxLayoutAlignValue(value);
-  const [flex, direction, dimension] = validateParent($element);
+  const [flex, direction, dimension] = validateParent(element);
 
-  $element
-    .addClass(classesWithBreakpoint(`${flex} ${direction} ${mainAxis} ${crossAxis} ${dimension}`, breakpoint))
-    .removeAttr(flexLayoutAttribute('fxLayoutAlign', breakpoint));
+  addClasses(element, classesWithBreakpoint(`${flex} ${direction} ${mainAxis} ${crossAxis} ${dimension}`, breakpoint));
+  delete element.attribs[flexLayoutAttribute('fxLayoutAlign', breakpoint)];
 }
 
 function validateFxLayoutAlignValue(value: string) {
@@ -70,10 +70,10 @@ function validateCrossAxis(value: string): string {
       value = 'content-end items-end';
       break;
     case 'space-around':
-      value = 'content-around items-around';
+      value = 'content-around items-stretch';
       break;
     case 'space-between':
-      value = 'content-between items-between';
+      value = 'content-between items-stretch';
       break;
     case 'baseline':
       value = 'content-baseline items-baseline';
@@ -84,8 +84,8 @@ function validateCrossAxis(value: string): string {
   return value;
 }
 
-function validateParent($element: Cheerio<Element>): [string, string, string] {
-  const parent = $element.parent().attr('class')?.split(' ') ?? [];
+function validateParent(element: Element): [string, string, string] {
+  const parent = parentClasses(element);
 
   const flex = parent.find(x => TAILWIND_FLEX_VALUES.includes(x)) ?? 'flex';
   const direction = parent.find(x => TAILWIND_LAYOUT_VALUES.includes(x)) ?? '';

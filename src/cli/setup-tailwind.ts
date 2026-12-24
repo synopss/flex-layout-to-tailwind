@@ -1,97 +1,82 @@
-import { select } from '@inquirer/prompts';
-import chalk from 'chalk';
-import fs from 'fs';
-import { createSpinner } from 'nanospinner';
-import path from 'path';
-import semver from 'semver/preload';
-import { readPackageVersion } from '../util/cli';
-import { unshiftFile } from '../util/file-utils';
-import { logger } from '../util/logger';
+import { lstatSync, readFileSync, readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import { Change, readOptional } from '../migrator/file-migrator';
+import type { MigrationOptions } from '../migrator/migrator';
+import { installCommand } from '../util/package-manager';
+import { planPackages } from './dependencies-update';
 
-export async function setupTailwind(input: string) {
-  await addTailwindConfigFile(input);
-  addCSSDirectives(input);
+function configStub(filename: string): string {
+  const readStub = (name: string) => readFileSync(join(__dirname, '../../stubs', name), 'utf8');
+  return readStub(filename).replace('__CONFIG__', readStub('config.js').replace('module.exports =', '').trim());
 }
 
-async function addTailwindConfigFile(input: string) {
-  const regex = /tailwind.config.(js|ts|cjs)$/;
-  const tailwindConfigFile = fs.readdirSync(input).find(file => RegExp(regex).exec(file));
-
-  if (!tailwindConfigFile) {
-    const tailwindConfigFileExtension = await handleTailwindConfigFile(input);
-    const tailwindConfigFilePath = `tailwind.config.${tailwindConfigFileExtension}`;
-
-    const spinner = createSpinner(`Creating 📄: ${chalk.bold(tailwindConfigFilePath)}`).start();
-
-    const stubContentsFile = fs.readFileSync(path.resolve(__dirname, '../../stubs/config.js'), 'utf-8');
-    let stubFile = fs.readFileSync(path.resolve(__dirname, `../../stubs/${tailwindConfigFilePath}`), 'utf-8');
-
-    stubFile = stubFile.replace('__CONFIG__', stubContentsFile.replace('module.exports =', '').trim()).trim() + '\n';
-
-    fs.writeFileSync(`${input}/${tailwindConfigFilePath}`, stubFile, 'utf-8');
-
-    spinner.success({ text: `Created 📄: ${chalk.bold(tailwindConfigFilePath)}` });
+function addStyles(before: string, major: number, config: string, warnings: string[]) {
+  const eol = before.includes('\r\n') ? '\r\n' : '\n';
+  const lines: string[] = [];
+  if (major === 4) {
+    if (/^\s*@tailwind\b/m.test(before)) {
+      throw new Error('Found Tailwind 3 directives with Tailwind 4. Upgrade the stylesheet or use --templates-only.');
+    }
+    const match = /^\s*@import\s+['"]tailwindcss['"][^;]*;/m.exec(before);
+    const include = `@config "../${config}";`;
+    if (!match) lines.push('@import "tailwindcss";');
+    if (!/^\s*@config\b/m.test(before)) {
+      if (match) return before.replace(match[0], match[0] + eol + include);
+      lines.push(include);
+    }
   } else {
-    logger.warning(`${tailwindConfigFile} already exists`);
+    const directives = ['base', 'components', 'utilities'].map(name => `@tailwind ${name};`);
+    const existing = before.split(/\r?\n/).map(line => line.trim());
+    const missing = directives.filter(line => !existing.includes(line));
+    if (missing.length === directives.length) lines.push(...directives);
+    else if (missing.length) warnings.push(`Partial Tailwind setup. Review missing directives: ${missing.join(' ')}`);
   }
+  return lines.length ? lines.join(eol) + eol + (before ? eol + before : '') : before;
 }
 
-async function handleTailwindConfigFile(input: string): Promise<'js' | 'ts' | 'cjs'> {
-  const typescript = readPackageVersion(input, 'typescript');
-  if (!typescript || !semver.satisfies('4.9.0', typescript)) {
-    return select({
-      message: 'We will create a tailwind config file for you. What extension do you wish it?',
-      choices: [
-        {
-          name: 'js',
-          value: 'js',
-          description: 'Javascript',
-        },
-        {
-          name: 'cjs',
-          value: 'cjs',
-          description: 'CommonJS',
-        },
-      ],
-    });
+export function setupTailwind(root: string, changes: Change[], warnings: string[], options: MigrationOptions) {
+  const manifest = readOptional(root, 'package.json');
+  if (!manifest || !lstatSync(join(root, 'src'), { throwIfNoEntry: false })?.isDirectory()) {
+    throw new Error('Expected a package.json and src/ directory. Use --templates-only for standalone templates.');
+  }
+  const { major, changed, packageManager } = planPackages(manifest, changes, warnings, options.tailwind);
+  const entries = readdirSync(root);
+  const config =
+    entries.find(name => /^tailwind\.config\.[cm]?[jt]s$/.test(name)) ??
+    `tailwind.config.${options.configExtension ?? (major === 4 ? 'cjs' : 'js')}`;
+  const existing = readOptional(root, config);
+  if (existing === undefined) changes.push({ file: config, before: undefined, after: configStub(config) });
+  else if (!existing.includes('gt-xs') || !existing.includes('lt-md')) {
+    warnings.push(`Check ${config} for Flex-Layout breakpoint aliases. Existing config was preserved.`);
   }
 
-  return select({
-    message: 'We will create a tailwind config file for you. What extension do you wish it?',
-    choices: [
-      {
-        name: 'js',
-        value: 'js',
-        description: 'Javascript',
-      },
-      {
-        name: 'ts >= 4.9',
-        value: 'ts',
-        description: 'Typescript >= 4.9',
-      },
-      {
-        name: 'cjs',
-        value: 'cjs',
-        description: 'CommonJS',
-      },
-    ],
-  });
-}
+  if (major === 4) {
+    const postcss = entries.find(name => /^(\.postcssrc(\..+)?|postcss\.config\..+)$/.test(name));
+    if (!postcss) {
+      changes.push({
+        file: '.postcssrc.json',
+        before: undefined,
+        after: '{\n  "plugins": { "@tailwindcss/postcss": {} }\n}\n',
+      });
+    } else if (!readOptional(root, postcss)?.includes('@tailwindcss/postcss')) {
+      warnings.push(`Add @tailwindcss/postcss to ${postcss} manually.`);
+    }
+  }
 
-function addCSSDirectives(input: string) {
-  const content = '@tailwind base;\n' + '@tailwind components;\n' + '@tailwind utilities;\n';
-
-  const regex = /styles.(css|scss|sass|less)$/;
-  const stylesFile = fs.readdirSync(`${input}/src/`).find(file => RegExp(regex).exec(file));
-
-  const spinnerContent = chalk.bold(`src/${stylesFile}`);
-  const spinner = createSpinner(`Handling 📄: ${spinnerContent}`).start();
-
-  if (stylesFile) {
-    unshiftFile(`${input}/src/${stylesFile}`, content);
-    spinner.success({ text: `Updated 📄: ${spinnerContent}` });
+  const styles =
+    readdirSync(join(root, 'src')).find(name => /^styles\.(css|scss|sass|less)$/.test(name)) ?? 'styles.css';
+  const file = 'src/' + styles;
+  const before = readOptional(root, file);
+  if (major === 4 && !styles.endsWith('.css')) {
+    warnings.push(
+      `${file}: configure Tailwind 4 in a separate global CSS file with @import "tailwindcss"; and @config "../${config}";`,
+    );
   } else {
-    fs.writeFileSync(`${input}/src/styles.css`, content);
-    spinner.success({ text: `Created 📄: ${spinnerContent}` });
+    const after = addStyles(before ?? '', major, config, warnings);
+    if (after !== before) changes.push({ file, before, after });
+    if (before === undefined) warnings.push('Register src/styles.css as a global stylesheet in the Angular build.');
   }
+  if (changed && options.skipInstall) warnings.push('Install dependencies after reviewing package.json.');
+  if (options.skipInstall || !(changed || options.forceInstallDependencies)) return;
+  return installCommand(root, !!options.forceInstallDependencies, packageManager);
 }

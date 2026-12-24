@@ -57,14 +57,14 @@ describe('fxLayoutAlign directive migration', () => {
   it('should convert fxLayoutAlign="start space-around"', () => {
     expectValidConversion(
       `<div fxLayoutAlign="start space-around"></div>`,
-      'flex justify-start content-around items-around',
+      'flex justify-start content-around items-stretch',
     );
   });
 
   it('should convert fxLayoutAlign="start space-between', () => {
     expectValidConversion(
       `<div fxLayoutAlign="start space-between"></div>`,
-      'flex justify-start content-between items-between',
+      'flex justify-start content-between items-stretch',
     );
   });
 
@@ -115,14 +115,14 @@ describe('fxLayoutAlign directive migration', () => {
   it('should convert fxLayoutAlign="center space-around', () => {
     expectValidConversion(
       `<div fxLayoutAlign="center space-around"></div>`,
-      'flex justify-center content-around items-around',
+      'flex justify-center content-around items-stretch',
     );
   });
 
   it('should convert fxLayoutAlign="center space-between', () => {
     expectValidConversion(
       `<div fxLayoutAlign="center space-between"></div>`,
-      'flex justify-center content-between items-between',
+      'flex justify-center content-between items-stretch',
     );
   });
 
@@ -175,14 +175,14 @@ describe('fxLayoutAlign directive migration', () => {
   it('should convert fxLayoutAlign="end space-around"', () => {
     expectValidConversion(
       `<div fxLayoutAlign="end space-around"></div>`,
-      'flex justify-end content-around items-around',
+      'flex justify-end content-around items-stretch',
     );
   });
 
   it('should convert fxLayoutAlign="end space-between', () => {
     expectValidConversion(
       `<div fxLayoutAlign="end space-between"></div>`,
-      'flex justify-end content-between items-between',
+      'flex justify-end content-between items-stretch',
     );
   });
 
@@ -242,14 +242,14 @@ describe('fxLayoutAlign directive migration', () => {
   it('should convert fxLayoutAlign="space-around space-around', () => {
     expectValidConversion(
       `<div fxLayoutAlign="space-around space-around"></div>`,
-      'flex justify-around content-around items-around',
+      'flex justify-around content-around items-stretch',
     );
   });
 
   it('should convert fxLayoutAlign="space-around space-between', () => {
     expectValidConversion(
       `<div fxLayoutAlign="space-around space-between"></div>`,
-      'flex justify-around content-between items-between',
+      'flex justify-around content-between items-stretch',
     );
   });
 
@@ -312,14 +312,14 @@ describe('fxLayoutAlign directive migration', () => {
   it('should convert fxLayoutAlign="space-between space-around', () => {
     expectValidConversion(
       `<div fxLayoutAlign="space-between space-around"></div>`,
-      'flex justify-between content-around items-around',
+      'flex justify-between content-around items-stretch',
     );
   });
 
   it('should convert fxLayoutAlign="space-between space-between', () => {
     expectValidConversion(
       `<div fxLayoutAlign="space-between space-between"></div>`,
-      'flex justify-between content-between items-between',
+      'flex justify-between content-between items-stretch',
     );
   });
 
@@ -379,14 +379,14 @@ describe('fxLayoutAlign directive migration', () => {
   it('should convert fxLayoutAlign="space-evenly space-around', () => {
     expectValidConversion(
       `<div fxLayoutAlign="space-evenly space-around"></div>`,
-      'flex justify-evenly content-around items-around',
+      'flex justify-evenly content-around items-stretch',
     );
   });
 
   it('should convert fxLayoutAlign="space-evenly space-between', () => {
     expectValidConversion(
       `<div fxLayoutAlign="space-evenly space-between"></div>`,
-      'flex justify-evenly content-between items-between',
+      'flex justify-evenly content-between items-stretch',
     );
   });
 

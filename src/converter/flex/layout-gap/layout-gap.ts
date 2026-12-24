@@ -1,10 +1,11 @@
-import { Cheerio, Element } from 'cheerio';
+import { type Element, isTag } from 'domhandler';
+import { addClasses } from '../../../util/html';
 import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
 import { isArbitraryValue, TAILWIND_COLUMN_VALUES, TAILWIND_ROW_VALUES, toTailwindValue } from '../../../util/tailwind';
 import { validateFxLayoutValue } from '../layout/layout';
 
 export function convertFxLayoutGapToTailwind(
-  $element: Cheerio<Element>,
+  element: Element,
   fxLayout: string,
   value: string,
   breakpoint: Breakpoint | undefined,
@@ -12,11 +13,13 @@ export function convertFxLayoutGapToTailwind(
   const { direction, flex } = validateFxLayoutValue(fxLayout);
   const { gap, child } = validateFxLayoutGapValue(value, direction);
 
-  $element
-    .addClass(classesWithBreakpoint(`${flex} ${gap}`, breakpoint))
-    .removeAttr(flexLayoutAttribute('fxLayoutGap', breakpoint))
-    .children()
-    .addClass(classesWithBreakpoint(child, breakpoint));
+  addClasses(element, classesWithBreakpoint(`${flex} ${gap}`, breakpoint));
+  delete element.attribs[flexLayoutAttribute('fxLayoutGap', breakpoint)];
+  if (child) {
+    for (const node of element.children) {
+      if (isTag(node)) addClasses(node, classesWithBreakpoint(child, breakpoint));
+    }
+  }
 }
 
 function validateFxLayoutGapValue(value: string, direction: string) {
@@ -36,7 +39,7 @@ function validateGap(value: string, direction: string, grid: string) {
     gap = `-mr-${tailwindValue} -mb-${tailwindValue}`;
   } else if (isPercent) {
     gap = validatePercentGap(tailwindValue, direction);
-  } else if (isArbitraryValue(value) || value.endsWith('px')) {
+  } else if (isArbitraryValue(value) || value === '0') {
     gap = `gap-${tailwindValue}`;
   } else {
     gap = '';

@@ -1,6 +1,6 @@
-import { Cheerio, CheerioAPI, Element } from 'cheerio';
-import { attributeWithBreakpoints, Breakpoint } from '../util/breakpoint';
-import { FlexLayoutAttribute } from '../util/flex-layout';
+import type { Element } from 'domhandler';
+import { FLEX_LAYOUT_BREAKPOINTS } from '../util/breakpoint';
+import { FlexLayoutAttribute, groupDirectives } from '../util/flex-layout';
 import { convertFxHideToTailwind, convertFxShowToTailwind } from './extended/show-hide';
 import { convertFxFlexAlignToTailwind } from './flex/flex-align/flex-align';
 import { convertFxFlexFillToTailwind } from './flex/flex-fill/flex-fill';
@@ -10,118 +10,69 @@ import { convertFxFlexToTailwind } from './flex/flex/flex';
 import { convertFxLayoutAlignToTailwind } from './flex/layout-align/layout-align';
 import { convertFxLayoutGapToTailwind } from './flex/layout-gap/layout-gap';
 import { convertFxLayoutToTailwind } from './flex/layout/layout';
+import { convertGrid } from './grid';
+import { isLiteral } from './literals';
 
-// TODO: this clearly look messy and could see a rewrite
-export function convertFile($: CheerioAPI): void {
-  $(attributeWithBreakpoints).each((_, element: Element) => {
-    const $element: Cheerio<Element> = $(element);
-    const elementNames = Object.keys($element.attr() ?? '');
+export function convertFile(elements: Element[]): void {
+  for (const element of elements) {
+    // Snapshot before converters remove attributes. Always emit base classes first.
+    const groups = groupDirectives(element.attribs);
+    if (!groups.size) continue;
+    const base = groups.get(undefined);
 
-    let fxLayout: string | undefined;
-    let fxLayoutBreakpoint: Breakpoint | undefined;
-    let fxLayoutGap: string | undefined;
-    let fxLayoutGapBreakpoint: Breakpoint | undefined;
-    let fxLayoutAlign: string | undefined;
-    let fxLayoutAlignBreakpoint: Breakpoint | undefined;
-    let fxFlex: string | undefined;
-    let fxFlexBreakpoint: Breakpoint | undefined;
-    let fxGrow: string | undefined;
-    let fxShrink: string | undefined;
-    let fxFill: string | undefined;
-    let fxFlexFill: string | undefined;
-    let fxFlexOrder: string | undefined;
-    let fxFlexOrderBreakpoint: Breakpoint | undefined;
-    let fxFlexAlign: string | undefined;
-    let fxFlexAlignBreakpoint: Breakpoint | undefined;
-    let fxFlexOffset: string | undefined;
-    let fxFlexOffsetBreakpoint: Breakpoint | undefined;
-    let fxHide: string | undefined;
-    let fxHideBreakpoint: Breakpoint | undefined;
-    let fxShow: string | undefined;
-    let fxShowBreakpoint: Breakpoint | undefined;
+    for (const breakpoint of [undefined, ...FLEX_LAYOUT_BREAKPOINTS]) {
+      const group = groups.get(breakpoint);
+      if (!group) continue;
 
-    elementNames.forEach(elementName => {
-      const elementSplitted = elementName.split('.');
-      const elementNameWithoutBreakpoint = elementSplitted[0] as FlexLayoutAttribute;
-      const value = $element.attr(elementName);
-      const breakpoint = elementSplitted[1] as Breakpoint;
+      const valid = (name: FlexLayoutAttribute) => {
+        const value = group[name];
+        return value === undefined || isLiteral(name, value);
+      };
+      const { fxLayoutAlign, fxLayout, fxLayoutGap, fxFlex, fxFlexOrder, fxFlexAlign, fxFlexOffset, fxHide, fxShow } =
+        group;
 
-      if (elementNameWithoutBreakpoint === 'fxLayout') {
-        fxLayout = value;
-        fxLayoutBreakpoint = breakpoint;
-      } else if (elementNameWithoutBreakpoint === 'fxLayoutGap') {
-        fxLayoutGap = value;
-        fxLayoutGapBreakpoint = breakpoint;
-      } else if (elementNameWithoutBreakpoint === 'fxLayoutAlign') {
-        fxLayoutAlign = value;
-        fxLayoutAlignBreakpoint = breakpoint;
-      } else if (elementNameWithoutBreakpoint === 'fxFlex') {
-        fxFlex = value;
-        fxFlexBreakpoint = breakpoint;
-      } else if (elementNameWithoutBreakpoint === 'fxGrow') {
-        fxGrow = value;
-      } else if (elementNameWithoutBreakpoint === 'fxShrink') {
-        fxShrink = value;
-      } else if (elementNameWithoutBreakpoint === 'fxFill') {
-        fxFill = value;
-      } else if (elementNameWithoutBreakpoint === 'fxFlexFill') {
-        fxFlexFill = value;
-      } else if (elementNameWithoutBreakpoint === 'fxFlexOrder') {
-        fxFlexOrder = value;
-        fxFlexOrderBreakpoint = breakpoint;
-      } else if (elementNameWithoutBreakpoint === 'fxFlexAlign') {
-        fxFlexAlign = value;
-        fxFlexAlignBreakpoint = breakpoint;
-      } else if (elementNameWithoutBreakpoint === 'fxFlexOffset') {
-        fxFlexOffset = value;
-        fxFlexOffsetBreakpoint = breakpoint;
-      } else if (elementNameWithoutBreakpoint === 'fxHide') {
-        fxHide = value;
-        fxHideBreakpoint = breakpoint;
-      } else if (elementNameWithoutBreakpoint === 'fxShow') {
-        fxShow = value;
-        fxShowBreakpoint = breakpoint;
+      if (fxLayoutAlign !== undefined && valid('fxLayoutAlign')) {
+        convertFxLayoutAlignToTailwind(element, fxLayoutAlign, breakpoint);
       }
-    });
-
-    if (fxLayoutAlign !== undefined) {
-      convertFxLayoutAlignToTailwind($element, fxLayoutAlign, fxLayoutAlignBreakpoint);
+      if (fxLayout !== undefined && valid('fxLayout')) {
+        convertFxLayoutToTailwind(element, fxLayout, breakpoint);
+      }
+      const layout = fxLayout ?? base?.fxLayout ?? '';
+      if (fxLayoutGap !== undefined && valid('fxLayoutGap') && isLiteral('fxLayout', layout)) {
+        convertFxLayoutGapToTailwind(element, layout, fxLayoutGap, breakpoint);
+      }
+      if (fxFlex !== undefined && valid('fxFlex')) {
+        const grow = group.fxGrow ?? base?.fxGrow;
+        const shrink = group.fxShrink ?? base?.fxShrink;
+        if (
+          (grow === undefined || isLiteral('fxGrow', grow)) &&
+          (shrink === undefined || isLiteral('fxShrink', shrink))
+        ) {
+          convertFxFlexToTailwind(element, fxFlex, grow ?? '', shrink ?? '', breakpoint);
+        }
+      }
+      if ((group.fxFill !== undefined || group.fxFlexFill !== undefined) && valid('fxFill') && valid('fxFlexFill')) {
+        convertFxFlexFillToTailwind(element);
+      }
+      if (fxFlexOrder !== undefined && valid('fxFlexOrder')) {
+        convertFxFlexOrderToTailwind(element, fxFlexOrder, breakpoint);
+      }
+      if (fxFlexAlign !== undefined && valid('fxFlexAlign')) {
+        convertFxFlexAlignToTailwind(element, fxFlexAlign, breakpoint);
+      }
+      if (fxFlexOffset !== undefined && valid('fxFlexOffset')) {
+        convertFxFlexOffsetToTailwind(element, fxFlexOffset, breakpoint);
+      }
+      for (const name of ['gdColumns', 'gdRows', 'gdGap'] as const) {
+        const value = group[name];
+        if (value !== undefined) convertGrid(element, name, value, breakpoint);
+      }
+      if (fxHide !== undefined && valid('fxHide')) {
+        convertFxHideToTailwind(element, fxHide, breakpoint);
+      }
+      if (fxShow !== undefined && valid('fxShow')) {
+        convertFxShowToTailwind(element, fxShow, breakpoint);
+      }
     }
-
-    if (fxLayout !== undefined) {
-      convertFxLayoutToTailwind($element, fxLayout, fxLayoutBreakpoint);
-    }
-
-    if (fxLayoutGap !== undefined) {
-      convertFxLayoutGapToTailwind($element, fxLayout ?? '', fxLayoutGap, fxLayoutGapBreakpoint);
-    }
-
-    if (fxFlex !== undefined) {
-      convertFxFlexToTailwind($element, fxFlex, fxGrow ?? '', fxShrink ?? '', fxFlexBreakpoint);
-    }
-
-    if (fxFill !== undefined || fxFlexFill !== undefined) {
-      convertFxFlexFillToTailwind($element);
-    }
-
-    if (fxFlexOrder !== undefined) {
-      convertFxFlexOrderToTailwind($element, fxFlexOrder ?? '', fxFlexOrderBreakpoint);
-    }
-
-    if (fxFlexAlign !== undefined) {
-      convertFxFlexAlignToTailwind($element, fxFlexAlign ?? '', fxFlexAlignBreakpoint);
-    }
-
-    if (fxFlexOffset !== undefined) {
-      convertFxFlexOffsetToTailwind($element, fxFlexOffset ?? '', fxFlexOffsetBreakpoint);
-    }
-
-    if (fxHide !== undefined) {
-      convertFxHideToTailwind($element, fxHide, fxHideBreakpoint);
-    }
-
-    if (fxShow !== undefined) {
-      convertFxShowToTailwind($element, fxShow, fxShowBreakpoint);
-    }
-  });
+  }
 }

@@ -1,48 +1,49 @@
-import { getLatestVersion, runInstall } from '../util/cli';
-import { readJsonFile, writeJsonFile } from '../util/file-utils';
-import { joinPathFragments } from '../util/path';
+import { minVersion, validRange } from 'semver';
+import type { Change } from '../migrator/file-migrator';
 
-const packagesToInstall = ['tailwindcss', 'postcss', 'autoprefixer'];
-const packagesToUninstall = ['@angular/flex-layout'];
-
-export function updateDependencies(root: string, forceInstall: boolean = false): void {
-  updatePackageJson(root);
-  runInstall(root, forceInstall);
-  console.log('\n');
+interface Manifest {
+  dependencies?: Record<string, string>;
+  devDependencies?: Record<string, string>;
+  packageManager?: string;
 }
 
-function updatePackageJson(root: string) {
-  const path = joinPathFragments(root, 'package.json');
-  const json = readJsonFile(path);
-  if (!json.devDependencies) {
-    json.devDependencies = {};
+export function planPackages(before: string, changes: Change[], warnings: string[], requested?: '3' | '4') {
+  const pkg: Manifest = JSON.parse(before);
+  const dependency = (name: string) => pkg.dependencies?.[name] ?? pkg.devDependencies?.[name];
+  const installed = dependency('tailwindcss');
+  const current = installed && validRange(installed) ? minVersion(installed)?.major : undefined;
+  const angular = minVersion(validRange(dependency('@angular/core')) ?? '0')?.major ?? 0;
+  if (installed && ((current !== 3 && current !== 4) || (requested && Number(requested) !== current))) {
+    throw new Error('Unsupported or conflicting Tailwind version. Use --templates-only to keep setup unchanged.');
+  }
+  const major = current || Number(requested) || (angular >= 19 ? 4 : 3);
+  const addons =
+    major === 4
+      ? { tailwindcss: '^4.1.0', '@tailwindcss/postcss': '^4.1.0' }
+      : { tailwindcss: '^3.4.17', autoprefixer: '^10.4.21' };
+  let changed = false;
+  for (const [name, version] of Object.entries({ postcss: '^8.5.35', ...addons })) {
+    if (!dependency(name)) {
+      pkg.devDependencies ??= {};
+      pkg.devDependencies[name] = version;
+      changed = true;
+    }
   }
 
-  packagesToInstall.forEach(packageName => {
-    json.devDependencies[packageName] = getLatestVersion(packageName);
-  });
-  packagesToUninstall.forEach(packageName => {
-    delete json.dependencies[packageName];
-    delete json.devDependencies[packageName];
-  });
-
-  json.devDependencies = sortObjectByKeys(json.devDependencies);
-
-  writeJsonFile(path, json);
-}
-
-function sortObjectByKeys<T>(obj: T): T {
-  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) {
-    return obj;
+  const flex = '@angular/flex-layout';
+  if (dependency(flex)) {
+    if (warnings.length) {
+      warnings.push(`Kept ${flex} because some references need manual review.`);
+    } else {
+      delete pkg.dependencies?.[flex];
+      delete pkg.devDependencies?.[flex];
+      changed = true;
+    }
   }
-  return Object.keys(obj)
-    .sort((a, b) => a.localeCompare(b))
-    .reduce((result, key) => {
-      return {
-        ...result,
-        // eslint-disable-next-line @typescript-eslint/ban-ts-comment
-        // @ts-ignore
-        [key]: obj[key],
-      };
-    }, {}) as T;
+  if (changed) {
+    const indent = before.match(/\n([ \t]+)"/)?.[1] ?? '  ';
+    const after = JSON.stringify(pkg, null, indent).replace(/\n/g, before.includes('\r\n') ? '\r\n' : '\n');
+    changes.push({ file: 'package.json', before, after: after + (before.match(/\r?\n$/)?.[0] ?? '') });
+  }
+  return { major, changed, packageManager: pkg.packageManager };
 }

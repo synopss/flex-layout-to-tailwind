@@ -1,9 +1,8 @@
 {
   "compilerOptions": {
     "target": "ESNext",
-    "module": "CommonJS",
-    "types": ["node", "jest"],
-    "moduleResolution": "node",
+    "module": "NodeNext",
+    "types": ["node", "vitest/globals"],
     "baseUrl": ".",
     "strict": true,
     "esModuleInterop": true,
@@ -12,8 +11,10 @@
     "outDir": "./dist"
   },
   "include": [
-    "./src/**/*.ts",
-    "src/main.ts"
+    "src/**/*.ts",
+    "tests/integration/**/*.ts",
+    "scripts/**/*.ts",
+    "vitest.config.mts"
   ],
   "exclude": [
     "node_modules"

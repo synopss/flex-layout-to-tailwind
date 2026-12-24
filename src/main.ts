@@ -1,50 +1,25 @@
-#! /usr/bin/env node
-import chalk from 'chalk';
-import { Command } from 'commander';
-import * as fs from 'fs';
-import * as process from 'process';
+#!/usr/bin/env node
+import { Command, Option } from 'commander';
 import { handleArguments } from './cli/cli';
-import { ATTRIBUTES_HANDLED } from './util/flex-layout';
-import { logger, setDebugMode } from './util/logger';
 
-async function main(): Promise<void> {
-  const program = new Command();
+const program = new Command()
+  .name('fltt')
+  .version('1.0.0-rc.1')
+  .description('Migrate Angular Flex-Layout templates to Tailwind CSS')
+  .option('-I, --input <path>', 'HTML file or project directory')
+  .option('--dry-run', 'plan changes without writing files or installing packages')
+  .option('--json', 'print a machine-readable migration report')
+  .option('--templates-only', 'skip project configuration and dependencies')
+  .addOption(new Option('--tailwind <major>', 'Tailwind major for new projects').choices(['3', '4']))
+  .addOption(new Option('--config-extension <ext>', 'format for a new Tailwind config').choices(['js', 'cjs', 'ts']))
+  .option('--skip-install', 'edit the manifest without running the package manager')
+  .addOption(new Option('-F, --forceInstallDependencies', 'force dependency installation').conflicts('skipInstall'))
+  .option('-D, --debug', 'list unchanged templates and ignored paths')
+  .action(handleArguments);
 
-  program.version('1.0.0').description('CLI that migrates @angular/flex to tailwindcss');
-
-  program.option('-I, --input <input>', 'input HTML file or folder', value => {
-    if (!fs.existsSync(value)) {
-      logger.error(`The input path ${value} does not exist. Please specify a valid file or directory.`);
-      process.exit(1);
-    }
-    return value;
-  });
-
-  program.option('-D, --debug', 'enter debug mode', () => {
-    setDebugMode();
-  });
-
-  program.option('-F, --forceInstallDependencies', 'install dependencies forcefully', () => {
-    return true;
-  });
-
-  program.action(handleArguments);
-
-  try {
-    await program.parseAsync(process.argv);
-  } catch (error) {
-    logger.error(`An error occurred: ${error}`);
-    process.exit(1);
-  }
-}
-
-logger.yellow('Welcome to the Angular Flex Layout Migrator!\n');
-logger.bold('This tool will help you migrate your Angular Flex-Layout attributes to tailwind classes\n');
-logger.step(`${ATTRIBUTES_HANDLED} are all attributes that will be migrated`);
-logger.step(
-  `Binded attributes (${chalk.bold('[')}fxFlex${chalk.bold(']')}, etc.) are ${chalk.bold(
-    'not supported',
-  )} by this migrator\n`,
-);
-
-main();
+program.parseAsync().catch(error => {
+  const message = error instanceof Error ? error.message : String(error);
+  if (program.opts().json) console.log(JSON.stringify({ error: message }));
+  else console.error(`Error: ${message}`);
+  process.exitCode = 1;
+});

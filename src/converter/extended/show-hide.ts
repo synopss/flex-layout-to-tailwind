@@ -1,26 +1,23 @@
-import { Cheerio, Element } from 'cheerio';
-import { Breakpoint, classesWithBreakpoint } from '../../util/breakpoint';
+import { type Element } from 'domhandler';
+import { addClasses } from '../../util/html';
+import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../../util/breakpoint';
 
-export function convertFxHideToTailwind(
-  $element: Cheerio<Element>,
-  value: string,
-  breakpoint: Breakpoint | undefined,
-): void {
+export function convertFxHideToTailwind(element: Element, value: string, breakpoint: Breakpoint | undefined): void {
   if (value === 'true' || value === '') {
-    $element.addClass(classesWithBreakpoint('hidden', breakpoint)).removeAttr('fxHide');
+    addClasses(element, classesWithBreakpoint('hidden', breakpoint));
+    delete element.attribs[flexLayoutAttribute('fxHide', breakpoint)];
   } else if (value === 'false') {
-    $element.addClass(classesWithBreakpoint('block', breakpoint)).removeAttr('fxHide');
+    addClasses(element, classesWithBreakpoint('block', breakpoint));
+    delete element.attribs[flexLayoutAttribute('fxHide', breakpoint)];
   }
 }
 
-export function convertFxShowToTailwind(
-  $element: Cheerio<Element>,
-  value: string,
-  breakpoint: Breakpoint | undefined,
-): void {
+export function convertFxShowToTailwind(element: Element, value: string, breakpoint: Breakpoint | undefined): void {
   if (value === 'true' || value === '') {
-    $element.addClass(classesWithBreakpoint('block', breakpoint)).removeAttr('fxShow');
+    addClasses(element, classesWithBreakpoint('block', breakpoint));
+    delete element.attribs[flexLayoutAttribute('fxShow', breakpoint)];
   } else if (value === 'false') {
-    $element.addClass(classesWithBreakpoint('hidden', breakpoint)).removeAttr('fxShow');
+    addClasses(element, classesWithBreakpoint('hidden', breakpoint));
+    delete element.attribs[flexLayoutAttribute('fxShow', breakpoint)];
   }
 }
