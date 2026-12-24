@@ -47,9 +47,41 @@ describe('grouped Angular inputs', () => {
     expect(html).not.toContain('gd');
   });
 
+  it.each([
+    'gdColumns="1fr" [gdInline]="inline" [class.grid]="showGrid"',
+    'gdRows="1fr" gdInline bind-class.inline-grid="inline"',
+    'fxLayout="column" [class.flex]="active"',
+    'fxLayout="row" [attr.class]="styles"',
+  ])('keeps display bindings that override the generated classes for %s', attributes => {
+    const html = `<div ${attributes}></div>`;
+    const result = transformTemplate(html);
+    expect(result.html).toBe(html);
+    expect(result.warnings.length).toBeGreaterThan(0);
+  });
+
   it('converts gdInline with a literal owner in either order', () => {
     expect(converted('gdInline gdColumns="1fr"')).toBe('<div class="inline-grid grid-cols-[1fr]"></div>');
     expect(converted('gdColumns="1fr" gdInline="false"')).toBe('<div class="grid grid-cols-[1fr]"></div>');
+  });
+
+  it.each([
+    [' false ', 'inline-grid'],
+    ['&#102;alse', 'grid'],
+    ['f&#x61;lse', 'grid'],
+    ['&amp;#102;alse', 'inline-grid'],
+  ])('uses the exact decoded string for gdInline="%s"', (value, display) => {
+    for (const attrs of [`gdInline="${value}" gdColumns="1fr"`, `gdColumns="1fr" gdInline="${value}"`]) {
+      expect(converted(attrs)).toBe(`<div class="${display} grid-cols-[1fr]"></div>`);
+    }
+  });
+
+  it('deduplicates existing utilities that every sizing outcome needs', () => {
+    expect(converted('class="grow flex flex-col" fxFlex="50"')).toBe(
+      '<div class="grow flex flex-col shrink basis-full max-w-[50%] box-border"></div>',
+    );
+    expect(converted('[fxFlex]="compact ? 50 : 100" class="grow"')).toContain(
+      'class="grow shrink basis-full box-border"',
+    );
   });
 });
 

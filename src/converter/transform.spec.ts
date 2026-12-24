@@ -106,10 +106,10 @@ describe('template source preservation', () => {
     expect(result.warnings.length).toBeGreaterThan(0);
   });
 
-  it('retains existing class tokens and adds grid-gap padding to children only', () => {
+  it('preserves child class tokens when targeting them with grid-gap padding', () => {
     const input = '<article fxLayoutGap="8px grid"><img><p class=card><input></p><span class="pr-2"></span></article>';
     expect(transformTemplate(input).html).toBe(
-      '<article class="flex -mr-2 -mb-2"><img class="pr-2 pb-2"><p class="card pr-2 pb-2"><input></p><span class="pr-2 pb-2"></span></article>',
+      '<article class="-mr-2 -mb-2 [&>*]:pr-2 [&>*]:pb-2"><img><p class=card><input></p><span class="pr-2"></span></article>',
     );
   });
 
@@ -130,8 +130,10 @@ describe('template source preservation', () => {
   });
 
   it('keeps decimal values and distinguishes pixels from percentages', () => {
-    expect(transformTemplate('<p fxFlex="100px" fxFlex.xs="33.75%" fxLayoutGap="4.25px"></p>').html).toBe(
-      '<p class="flex gap-[4.25px] grow shrink basis-[100px] min-w-[100px] max-w-[100px] box-border xs:grow xs:shrink xs:basis-full xs:min-w-[auto] xs:max-w-[33.75%]"></p>',
+    expect(
+      transformTemplate('<p fxLayout="row" fxFlex="100px" fxFlex.xs="33.75%" fxLayoutGap="4.25px"></p>').html,
+    ).toBe(
+      '<p class="flex flex-row gap-[4.25px] grow shrink basis-[100px] min-w-[100px] max-w-[100px] box-border xs:grow xs:shrink xs:basis-full xs:min-w-[auto] xs:max-w-[33.75%]"></p>',
     );
   });
 });

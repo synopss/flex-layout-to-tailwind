@@ -27,16 +27,16 @@ describe('responsive directives', () => {
     );
     expect(html).toBe(
       '<div class="flex flex-col [&>*:not(:last-child)]:mb-[10%] xs:flex xs:flex-row ' +
-        'xs:[&>*:not(:last-child)]:mb-0 xs:gap-x-[8%] sm:flex sm:[&>*:not(:last-child)]:mb-[5%]"></div>',
+        'xs:[&>*:not(:last-child)]:mb-0 xs:gap-x-[8%] sm:[&>*:not(:last-child)]:mb-[5%]"></div>',
     );
   });
 
-  it('pairs flex modifiers by breakpoint and removes only converted visibility attributes', () => {
+  it('keeps unsupported responsive factors and removes only converted visibility attributes', () => {
     const { html } = transformTemplate(
       '<div fxFlex.md="50" fxGrow.md="2" fxFlex="100" fxGrow="1" fxHide="condition" fxHide.sm fxShow.lg="false"></div>',
     );
     expect(html).toBe(
-      '<div class="grow shrink basis-full max-w-[100%] box-border sm:hidden md:grow-[2] md:shrink md:basis-full md:max-w-[50%] lg:hidden" fxHide="condition"></div>',
+      '<div fxFlex.md="50" fxGrow.md="2" fxFlex="100" fxGrow="1" fxHide="condition" class="sm:hidden lg:hidden"></div>',
     );
   });
 });
@@ -50,8 +50,8 @@ describe('responsive layout interactions', () => {
       'fxLayout="row" fxLayoutGap="10%" fxLayout.xs="column"',
       'flex flex-row gap-x-[10%] xs:flex xs:flex-col xs:gap-x-0 xs:[&>*:not(:last-child)]:mb-[10%]',
     ],
-    ['fxLayoutGap="10%" fxLayoutGap.xs="8px"', 'flex gap-x-[10%] xs:flex xs:gap-2'],
-    ['fxLayoutGap="8px" fxLayoutGap.xs="10%"', 'flex gap-2 xs:flex xs:gap-y-0 xs:gap-x-[10%]'],
+    ['fxLayout="row" fxLayoutGap="10%" fxLayoutGap.xs="8px"', 'flex flex-row gap-x-[10%] xs:gap-2'],
+    ['fxLayout="row" fxLayoutGap="8px" fxLayoutGap.xs="10%"', 'flex flex-row gap-2 xs:gap-y-0 xs:gap-x-[10%]'],
   ])('emits compatible classes for %s', (attributes, classes) => {
     const result = transformTemplate(`<section ${attributes}></section>`);
     expect(result).toEqual({ html: `<section class="${classes}"></section>`, warnings: [] });

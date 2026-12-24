@@ -3,6 +3,7 @@ import { classesWithBreakpoint, flexLayoutAttribute, FLEX_LAYOUT_BREAKPOINTS } f
 import { DirectiveGroup, FLEX_LAYOUT_ATTRIBUTES } from '../util/flex-layout';
 import { addClasses } from '../util/html';
 import { convertDependencies } from './bindings';
+import { reconcileParents } from './parent-layout';
 import { resolveGroups } from './responsive';
 import { convertBoundVisibility, convertDisplay, needsManualDisplay, originalDisplay } from './extended/show-hide';
 import { convertFxFlexAlignToTailwind } from './flex/flex-align/flex-align';
@@ -27,7 +28,8 @@ function literals(group: DirectiveGroup): DirectiveGroup {
   return valid;
 }
 
-export function convertFile(elements: Element[]): void {
+export function convertFile(elements: Element[]) {
+  const originals = elements.map(element => ({ ...element.attribs }));
   const manual = new Set<Element>();
   for (const element of elements) {
     // Keep interdependent layout directives together so Angular still controls
@@ -44,6 +46,8 @@ export function convertFile(elements: Element[]): void {
     convertDependencies(element, convertLiterals);
     convertLiterals(element);
   }
+  reconcileParents(elements, originals);
+  return originals;
 }
 
 function convertLiterals(element: Element) {

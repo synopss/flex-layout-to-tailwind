@@ -4,6 +4,7 @@ import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute, SCREEN_ALIASES 
 import { toTailwindValue } from '../../../util/tailwind';
 import { validateFxLayoutValue } from '../layout/layout';
 import { angularInput, type DirectiveGroup, groupDirectives } from '../../../util/flex-layout';
+import { isLiteral } from '../../literals';
 
 const trailingMargin: Record<string, string> = {
   'flex-row': 'mr',
@@ -12,24 +13,65 @@ const trailingMargin: Record<string, string> = {
   'flex-col-reverse': 'mt',
 };
 
-function changesOrderOrVisibility(child: Element, name: string, value: string): boolean {
+function hasInlineSpacing(element: Element, property: 'margin' | 'padding' | 'gap') {
+  return Object.entries(element.attribs).some(([key, value]) => {
+    const input = angularInput(key, value);
+    if (input === 'style') {
+      if (value.includes('{{')) return true;
+      return value.split(';').some(declaration => {
+        const name = declaration.split(':', 1)[0].trim().toLowerCase();
+        return property === 'gap'
+          ? /^(?:row-|column-)?gap$/.test(name)
+          : name === property || name.startsWith(property + '-');
+      });
+    }
+    const name = input.replace(/^(?:\[|bind-)|\]$/g, '');
+    if (/^(?:ngStyle|attr\.style|style)$/.test(name)) return true;
+    if (property === 'gap') return /^style\.(?:row-?|column-?)?gap(?:\.|$)/i.test(name);
+    return name.toLowerCase().startsWith('style.' + property);
+  });
+}
+
+// Grid padding and Angular's gap margins apply to the rendered children.
+// Transparent containers can be nested and ngNonBindable still renders a tag.
+function childSpacing(element: Element, property: 'margin' | 'padding') {
+  const pending = element.children.slice();
+  while (pending.length) {
+    const child = pending.pop();
+    if (!child || !isTag(child)) continue;
+    if (child.name === 'ng-container' || child.name === 'ng-template') {
+      for (const item of child.children) pending.push(item);
+    } else if (hasInlineSpacing(child, property)) return true;
+  }
+  return false;
+}
+
+function changesOrderOrVisibility(parent: Element, name: string, value: string): boolean {
   if (name === 'style') return /\b(?:display|order)\s*:/i.test(value);
   const classBinding = /^(?:\[|bind-)class\.(.+?)\]?$/.exec(name);
   if (name === 'class' || classBinding) {
+    if (name === 'class' && value.includes('{{')) return true;
     const classes = classBinding ? [classBinding[1]] : value.split(/\s+/);
-    return classes.some(token => /(?:^|:)!?(?:hidden!?|-?order-\S+)$/.test(layoutUtility(child, token)));
+    // The parent carries the prefix even for a skipped ngNonBindable child.
+    return classes.some(token => /(?:^|:)!?(?:hidden!?|-?order-\S+)$/.test(layoutUtility(parent, token)));
   }
-  return /^(?:\[|bind-)?(?:hidden|attr\.hidden|style(?:\.(?:display|order))?|ngStyle|ngClass|class(?:\.hidden)?)\]?$/.test(
+  return /^(?:\[|bind-)?(?:hidden|attr\.(?:hidden|class|style)|style(?:\.(?:display|order))?|ngStyle|ngClass|class(?:\.hidden)?)\]?$/.test(
     name,
   );
 }
 
-function conflictsWithGap(child: Element, aliases: readonly string[], margins: boolean, reverse: boolean) {
+function conflictsWithGap(
+  parent: Element,
+  child: Element,
+  aliases: readonly string[],
+  margins: boolean,
+  reverse: boolean,
+) {
   if (child.name === 'ng-container' || child.name === 'ng-template') return true;
   return Object.entries(child.attribs).some(([key, value]) => {
     const name = angularInput(key, value);
     const directive = /^(?:\[|bind-)?fx(Show|Hide|FlexOrder|FlexOffset)(?:\.([\w-]+))?\]?$/.exec(name);
-    if (!directive) return margins && changesOrderOrVisibility(child, name, value);
+    if (!directive) return margins && changesOrderOrVisibility(parent, name, value);
     const [, kind, breakpoint] = directive;
     // A reverse margin reset can also override an offset in a different range.
     if (kind === 'FlexOffset' && reverse && margins) return true;
@@ -42,45 +84,42 @@ function conflictsWithGap(child: Element, aliases: readonly string[], margins: b
 // follows visual order, but last-child cannot, and a reverse offset can occupy
 // the same margin as the gap even if we switch to native spacing.
 export function needsManualGap(element: Element): boolean {
-  const attrs = Object.entries(element.attribs);
-  const gaps = attrs.filter(([name]) => /^fxLayoutGap(?:\.|$)/.test(name));
-  if (!gaps.length) return false;
-  // Switching modes must also clear child padding and negative margins.
-  const grids = gaps.filter(([, value]) => /\sgrid\s*$/.test(value));
-  if (grids.length && grids.length !== gaps.length) return true;
-  // A standalone gap does not turn an inline host into a flex container.
-  if (
-    /^(span|a|b|i|em|strong|small|label)$/i.test(element.name) &&
-    !attrs.some(([name]) => /^fxLayout(?:Align)?(?:\.|$)/.test(name))
-  )
-    return true;
-  if (!gaps.some(([, value]) => value.trim().endsWith('%'))) return false;
-  if (
-    attrs.some(
-      ([name, value]) =>
-        /^(?:\[|bind-)fxLayout(?:\.|\]|$)/.test(angularInput(name, value)) ||
-        (/^fxLayout(?:\.|$)/.test(name) && value.includes('{{')),
-    )
-  )
-    return true;
+  const names = Object.entries(element.attribs).map(([name, value]) => angularInput(name, value));
+  const inputs = names.filter(name => /^(?:\[|bind-)?fxLayoutGap(?:\.|\]|$)/.test(name));
+  if (!inputs.length) return false;
   const groups = groupDirectives(element.attribs);
+  const gaps = [...groups.values()].flatMap(group => group.fxLayoutGap ?? []);
+  if (gaps.length !== inputs.length || gaps.some(value => !isLiteral('fxLayoutGap', value))) return true;
+  // Switching modes must also clear child padding and negative margins.
+  const grids = gaps.filter(value => value.endsWith(' grid'));
+  if (grids.length)
+    return grids.length !== gaps.length || hasInlineSpacing(element, 'margin') || childSpacing(element, 'padding');
+  if (childSpacing(element, 'margin')) return true;
+  if (names.some(name => /^(?:\[|bind-)fxLayout(?:\.|\]|$)/.test(name))) return true;
   return Object.values(SCREEN_ALIASES).some(aliases => {
     const active: DirectiveGroup = { ...groups.get(undefined) };
     for (const alias of aliases) Object.assign(active, groups.get(alias));
-    if (!active.fxLayoutGap?.endsWith('%')) return false;
-    const margins = spacing(active.fxLayoutGap, active.fxLayout) !== 'gap-x';
+    if (active.fxLayoutGap === undefined) return false;
+    // A gap alone does not establish a flex container, even on a block host.
+    if (active.fxLayout === undefined) {
+      if (active.fxLayoutAlign === undefined || !isLiteral('fxLayoutAlign', active.fxLayoutAlign)) return true;
+    } else if (!isLiteral('fxLayout', active.fxLayout)) return true;
+    const margins = !spacing(active.fxLayoutGap, active.fxLayout).startsWith('gap');
+    if (!margins && hasInlineSpacing(element, 'gap')) return true;
     const reverse = /-reverse/i.test(active.fxLayout ?? '');
     if (!margins && !reverse) return false;
-    return element.children.some(child => isTag(child) && conflictsWithGap(child, aliases, margins, reverse));
+    return element.children.some(child => isTag(child) && conflictsWithGap(element, child, aliases, margins, reverse));
   });
 }
 
 function spacing(value: string, layout = '') {
-  if (!value.endsWith('%')) return 'gap';
-  // CSS percentage column gaps and Flex-Layout's margins both resolve against
-  // width. Wrapped lines need the trailing margin even at the end of a line.
+  // A native gap inserts extra space between wrapped lines. Preserve each
+  // trailing margin, including the one on the last item of a non-final line.
   const { direction, wrap } = validateFxLayoutValue(layout);
-  if (direction.startsWith('flex-row') && (!wrap || wrap === 'flex-nowrap')) return 'gap-x';
+  if (!wrap || wrap === 'flex-nowrap') {
+    if (!value.endsWith('%')) return 'gap';
+    if (direction.startsWith('flex-row')) return 'gap-x';
+  }
   return `[&>*:not(:last-child)]:${trailingMargin[direction]}`;
 }
 
@@ -107,10 +146,9 @@ export function convertFxLayoutGapToTailwind(
   const classes = (tokens: string) => classesWithBreakpoint(tokens, breakpoint);
   if (grid) {
     if (group.fxLayoutGap === undefined) return;
-    addClasses(element, classes(`-mr-${amount} -mb-${amount}`));
-    for (const node of element.children) {
-      if (isTag(node)) addClasses(node, classes(`pr-${amount} pb-${amount}`));
-    }
+    // Target rendered children even when ng-container disappears or
+    // ngNonBindable prevents us from editing the child's attributes.
+    addClasses(element, classes(`-mr-${amount} -mb-${amount} [&>*]:pr-${amount} [&>*]:pb-${amount}`));
   } else {
     // Percentage margins use the container's width even in a column. A CSS
     // gap would resolve against height instead. Clear the previous edge on a direction change.

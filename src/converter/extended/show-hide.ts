@@ -6,17 +6,8 @@ import { validateFxLayoutValue } from '../flex/layout/layout';
 import { isLiteral } from '../literals';
 
 const visibilityInput = /^(?:\[|bind-)?fx(?:Hide|Show)(?:\.|\]|$)/;
-const displayInputs = [
-  'fxShow',
-  'fxHide',
-  'fxLayout',
-  'fxLayoutGap',
-  'fxLayoutAlign',
-  'gdRows',
-  'gdColumns',
-  'gdGap',
-] as const;
-const displayUtility =
+const displayInputs = ['fxShow', 'fxHide', 'fxLayout', 'fxLayoutAlign', 'gdRows', 'gdColumns', 'gdGap'] as const;
+export const displayUtility =
   /^(?:hidden|block|inline(?:-block|-flex|-grid|-table)?|flex|grid|flow-root|contents|list-item|table(?:-(?:cell|caption|row|column|(?:row|column|header|footer)-group))?)$/;
 
 // Capture the original display before the first breakpoint adds any classes.
@@ -51,6 +42,19 @@ export function needsManualDisplay(element: Element): boolean {
   if (
     attrs.some(([name]) => /^(?:\[|bind-)?gdInline(?:\.|\]|$)/.test(name)) &&
     attrs.some(([name]) => /^(?:\[|bind-)?fxLayout/.test(name))
+  )
+    return true;
+  // A class property binding takes precedence over a static utility and
+  // over a class map. Angular can therefore remove the projected display.
+  if (
+    attrs.some(([name]) => /^(?:\[|bind-)?(?:fxLayout|gd(?:Rows|Columns|Gap))/.test(name)) &&
+    attrs.some(([name]) => {
+      if (/^(?:\[|bind-)(?:attr\.class|className)\]?$/.test(name)) return true;
+      const token = /^(?:\[|bind-)class\.(.+?)\]?$/.exec(name)?.[1];
+      if (!token) return false;
+      const normalized = layoutUtility(element, token);
+      return displayUtility.test(normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, ''));
+    })
   )
     return true;
   const inputs = attrs.filter(([name]) => visibilityInput.test(name));
@@ -107,7 +111,7 @@ function display(group: DirectiveGroup) {
     return validateFxLayoutValue(group.fxLayout).flex;
   }
   if (group.gdColumns !== undefined || group.gdRows !== undefined || group.gdGap !== undefined) return 'grid';
-  if (group.fxLayoutAlign !== undefined || group.fxLayoutGap !== undefined) return 'flex';
+  if (group.fxLayoutAlign !== undefined) return 'flex';
 }
 
 // Layout, visibility and grid all set display. Emit at most one utility per

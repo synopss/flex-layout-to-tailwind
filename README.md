@@ -45,7 +45,7 @@ For a standard project with `package.json` and `src/`, FLTT also plans dependenc
 
 Angular bindings and unsupported directives may still need Flex-Layout. FLTT leaves unresolved attributes for review and keeps the dependency when it detects remaining references. Inspect inline TypeScript templates manually.
 
-Standard project migrations detect a literal Tailwind 3 config prefix or a Tailwind 4 CSS prefix without executing the config. For example, `prefix: 'tw-'` gives `xs:tw-flex-col`, while `@import "tailwindcss" prefix(tw);` gives `tw:xs:flex-col`. FLTT stops before writing on conflicting or unresolved prefix declarations. Single files, Nx workspaces and `--templates-only` use unprefixed utilities. Review imported config and custom breakpoints manually. For Sass or Less, configure a separate global CSS file as directed by the warning.
+Standard project migrations detect a literal Tailwind 3 config prefix or a Tailwind 4 CSS prefix without executing the config. For example, `prefix: 'tw-'` gives `xs:tw-flex-col`, while `@import "tailwindcss" prefix(tw);` gives `tw:xs:flex-col`. FLTT stops before writing if a prefix is ambiguous, a Tailwind version range spans multiple majors, or a stylesheet selects a different config. Tailwind 4 needs an active utility import. A reference-only import does not emit CSS. Single files, Nx workspaces and `--templates-only` use unprefixed utilities. Review imported config and custom breakpoints manually. For Sass or Less, configure a separate global CSS file as directed by the warning.
 
 For tests, browser checks, benchmarks and automation, see [Contributing](CONTRIBUTING.md#local-verification).
 
@@ -53,7 +53,7 @@ For tests, browser checks, benchmarks and automation, see [Contributing](CONTRIB
 
 Flex-Layout has two APIs: a static and a responsive one. The first one is used to handle fixed values, the second one adds breakpoints to handle responsiveness.
 
-Flex sizing follows the parent’s direction and wrapping. Visibility follows the active layout, and overlapping aliases resolve by Flex-Layout priority. FLTT migrates supported [bound inputs together](docs/MIGRATION_RULES.md#angular-bindings). For example, `fxFlex="50" [fxGrow]="grow"` keeps the grow factor dynamic through an Angular style binding. If an input still needs its directive, FLTT keeps the group and warns. The following tables show the directive families covered by the CLI. See the [migration rules](docs/MIGRATION_RULES.md) for examples and breakpoint ranges.
+Flex sizing follows the parent’s direction and wrapping. FLTT restores the implicit flex container on a plain parent. It keeps dependent directives for review when the parent direction is dynamic or sizing conflicts with existing styles. Ordinary gaps need a known layout. Visibility follows the active layout, and overlapping aliases resolve by Flex-Layout priority. FLTT migrates supported [bound inputs together](docs/MIGRATION_RULES.md#angular-bindings). For example, `fxFlex="50" [fxGrow]="grow"` keeps the grow factor dynamic through an Angular style binding. If an input still needs its directive, FLTT keeps the group and warns. The following tables show the directive families covered by the CLI. See the [migration rules](docs/MIGRATION_RULES.md) for examples and breakpoint ranges.
 
 ### API for DOM containers
 
@@ -79,7 +79,7 @@ See the [grid examples](docs/MIGRATION_RULES.md#grid-containers) for supported t
 | Flex-Layout Attribute    | Static API         | Responsive API     |
 |--------------------------|--------------------|--------------------|
 | fxFlex                   | :white_check_mark: | :white_check_mark: |
-| fxGrow, fxShrink         | With fxFlex        | With fxFlex        |
+| fxGrow, fxShrink         | With fxFlex        | No API             |
 | fxFlexOrder              | :white_check_mark: | :white_check_mark: |
 | fxFlexOffset             | :white_check_mark: | :white_check_mark: |
 | fxFlexAlign              | :white_check_mark: | :white_check_mark: |

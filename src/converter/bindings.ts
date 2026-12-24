@@ -1,6 +1,7 @@
 import { Element } from 'domhandler';
+import { DomUtils, parseDocument } from 'htmlparser2';
 import { angularInput } from '../util/flex-layout';
-import { addBinding, addClasses, utility } from '../util/html';
+import { addBinding, addClasses, layoutUtility, utility } from '../util/html';
 import { isLiteral } from './literals';
 
 type Attributes = Record<string, string>;
@@ -24,6 +25,12 @@ function inputs(attrs: Attributes): Input[] {
       interpolated: !!interpolation,
     };
   });
+}
+
+// A whole-class binding can replace generated utilities or introduce
+// conflicting sizing classes, even when the new classes are all static.
+function bindsClasses({ name, value, bound }: Input) {
+  return name === 'ngClass' || (['class', 'attr.class', 'className'].includes(name) && (bound || value.includes('{{')));
 }
 
 // Render all complete alternatives through the literal converter first. If any
@@ -62,10 +69,7 @@ function apply(
     return bit ? `(${branch})` : branch;
   }
   if (alternatives.some(Boolean)) {
-    const conflict = inputs(element.attribs).some(
-      ({ name, bound }) => name === 'ngClass' || (bound && (name === 'class' || name === 'attr.class')),
-    );
-    if (conflict || element.attribs.class?.includes('{{')) return;
+    if (inputs(element.attribs).some(bindsClasses)) return;
     bindings['[class]'] = expression(0, 0);
   }
   for (const { key } of family) delete element.attribs[key];
@@ -80,23 +84,75 @@ function basisLiteral(expression: string) {
   return isLiteral('fxFlex', basis) ? basis : undefined;
 }
 
+// Decode for comparisons only. Attribute edits still use the original text.
+function decodedValue(raw: string) {
+  return raw.includes('&') ? DomUtils.textContent(parseDocument(raw.replaceAll('<', '&lt;'))) : raw;
+}
+
 function hasSizingStyle({ name, value, bound }: Input) {
   if (name === 'style') {
+    const declarations = decodedValue(value).replace(/\/\*[\s\S]*?\*\//g, ' ');
     return (
       bound ||
-      /(?:^|;)\s*(?:flex(?:-grow|-shrink|-basis)?|(?:min|max)-(?:width|height)|--fltt-(?:grow|shrink))\s*:/i.test(value)
+      /(?:^|;)\s*(?:box-sizing|flex(?:-grow|-shrink|-basis)?|(?:min|max)-(?:width|height)|--fltt-(?:grow|shrink))\s*:/i.test(
+        declarations,
+      )
     );
   }
-  return /^(?:ngStyle|attr\.style|style\.(?:flex(?:-?grow|-?shrink|-?basis)?|(?:min|max)-?(?:width|height)|--fltt-(?:grow|shrink)))(?:\.|$)/i.test(
+  return /^(?:ngStyle|attr\.style|style\.(?:box-?sizing|flex(?:-?grow|-?shrink|-?basis)?|(?:min|max)-?(?:width|height)|--fltt-(?:grow|shrink)))(?:\.|$)/i.test(
     name,
   );
 }
 
+// Check the utility after stripping the configured prefix. Keep variants on
+// the token itself so that a responsive class can't match a base projection.
+function sizingUtility(element: Element, token: string) {
+  // Tailwind 3 emits arbitrary properties without the configured prefix.
+  if (
+    /(?:^|:)!?\[(?:box-sizing|flex(?:-grow|-shrink|-basis)?|(?:min|max)-(?:width|height)|--fltt-(?:grow|shrink)):/.test(
+      token,
+    )
+  ) {
+    return layoutUtility(element, token) || (utility(element, token) === token ? token : '');
+  }
+  const normalized = layoutUtility(element, token);
+  const name = normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, '');
+  if (/^(?:grow|shrink|flex-grow|flex-shrink)(?:-|$)/.test(name)) return normalized;
+  if (/^(?:basis-|(?:min|max)-[wh]-|box-content$|flex-(?:auto$|none$|initial$|[0-9[(]))/.test(name)) return normalized;
+  return '';
+}
+
+function sizingClasses(element: Element) {
+  return (element.attribs.class ?? '')
+    .split(/\s+/)
+    .map(token => sizingUtility(element, token))
+    .filter(Boolean);
+}
+
+function blockedSizing(element: Element, all: Input[]) {
+  // Flex-Layout exposes only the unsuffixed fxGrow and fxShrink inputs.
+  return all.some(
+    input =>
+      /^(?:fxGrow|fxShrink)\./.test(input.name) ||
+      bindsClasses(input) ||
+      hasSizingStyle(input) ||
+      (input.name.startsWith('class.') && sizingUtility(element, input.name.slice(6))),
+  );
+}
+
+// If grouped conversion declined a conflict, the literal pass must not
+// migrate just the owner or expand away any of its responsive aliases.
+export function preserveSizing(element: Element) {
+  return blockedSizing(element, inputs(element.attribs)) || sizingClasses(element).length > 0;
+}
+
 function flex(element: Element, all: Input[], project: Project) {
   const family = all.filter(({ name }) => /^(?:fxFlex|fxGrow|fxShrink)(?:\.|$)/.test(name));
-  if (!family.some(input => input.bound) || !family.some(input => /^fxFlex(?:\.|$)/.test(input.name))) return;
+  if (!family.some(input => /^fxFlex(?:\.|$)/.test(input.name))) return;
+  const existing = sizingClasses(element);
+  if (!family.some(input => input.bound) && !existing.length) return;
   if (new Set(family.map(input => input.name)).size !== family.length) return;
-  if (all.some(hasSizingStyle)) return;
+  if (blockedSizing(element, all)) return;
   family.sort((a, b) => a.name.localeCompare(b.name));
   const attrs: Attributes = {};
   const bindings: Attributes = {};
@@ -149,12 +205,14 @@ function flex(element: Element, all: Input[], project: Project) {
       return;
   }
   apply(element, family, attrs, choices, bindings, values => {
-    const tokens = project(values);
-    return tokens?.map(token =>
+    const tokens = project(values)?.map(token =>
       token.replace(/(^|:)(grow|shrink)(?:-0|-\[2\])$/, (original, prefix, factor) =>
         factors.includes(factor) ? `${prefix}${factor}-[var(--fltt-${factor})]` : original,
       ),
     );
+    // A pre-existing utility is safe only when every outcome adds it anyway.
+    if (existing.some(token => !tokens?.includes(token))) return;
+    return tokens;
   });
 }
 
@@ -179,8 +237,12 @@ function grid(element: Element, all: Input[], project: Project) {
     attrs[input.name] = input.value;
   }
   const choices: Choice[] = [];
-  if (!inline.bound || /^(true|false)$/.test(inline.value)) {
-    attrs.gdInline = inline.value === 'false' ? 'false' : 'true';
+  if (!inline.bound) {
+    // CDK compares the decoded string to 'false' without trimming whitespace.
+    const value = decodedValue(element.attribs[inline.key]);
+    attrs.gdInline = value === 'false' ? 'false' : 'true';
+  } else if (/^(true|false)$/.test(inline.value)) {
+    attrs.gdInline = inline.value;
   } else {
     if (!property.test(inline.value) || inline.interpolated) return;
     const condition = `${inline.value} != null && '' + ${inline.value} !== 'false'`;

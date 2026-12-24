@@ -72,11 +72,13 @@ test('playground copies migrated HTML and compares responsive layouts', { timeou
 test('playground warns about bindings and keeps user markup inert', { timeout: 60_000 }, async () => {
   const page = await browser.newPage();
   const unexpected = await openPlayground(page);
-  const input =
+  const group =
     '<div fxLayout="row"><img src="https://invalid.test/image" onerror="alert(1)"><script>alert(2)</script><a [fxFlex]="size">Link</a></div>';
-  await page.fill('#input', input);
-  expect(await page.locator('#output').textContent()).toBe(input.replace('fxLayout="row"', 'class="flex flex-row"'));
-  expect(await page.locator('#status').textContent()).toContain('[fxFlex]');
+  await page.fill('#input', group + '<section fxLayout="row"></section>');
+  expect(await page.locator('#output').textContent()).toBe(group + '<section class="flex flex-row"></section>');
+  const status = await page.locator('#status').textContent();
+  expect(status).toContain('[fxFlex]');
+  expect(status).toContain('fxLayout');
   expect(await page.locator('main img, main script, main a, main [onerror]').count()).toBe(0);
   expect(unexpected).toEqual([]);
   await page.close();

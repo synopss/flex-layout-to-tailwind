@@ -36,12 +36,15 @@ export function inspectStyles(before: string, file: string) {
   const imports = rules.filter(
     rule => rule.name === 'import' && /^(?:url\(\s*)?['"]?tailwindcss['"/)]/.test(rule.params),
   );
+  const activeImports = [];
   let prefix: string | undefined;
   let themePrefixed = false;
   for (const rule of [...imports, ...rules.filter(rule => rule.name === 'theme')]) {
     // Ignore paths and source strings. Only a theme-bearing rule sets the v4
     // prefix, even when the utilities import itself specifies prefix(...).
     const params = rule.params.replace(/"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'/g, '""');
+    // A reference can supply a prefix, but never emits utility selectors.
+    if (rule.name === 'import' && !params.split(/\s+/).includes('reference')) activeImports.push(rule);
     for (const match of params.matchAll(/(?:^|\s)prefix\b/g)) {
       const value = /^\(([a-z]+)\)(?=\s|$)/.exec(params.slice(match.index + match[0].length))?.[1];
       if (!value) rejectPrefix(file, 'Tailwind 4 requires prefix(...) with lowercase letters only.');
@@ -53,13 +56,25 @@ export function inspectStyles(before: string, file: string) {
     }
   }
   if (prefix && !themePrefixed) rejectPrefix(file, 'Specify prefix(...) on the Tailwind theme import.');
-  return { before, file, root, rules, imports, prefix };
+  return { before, file, root, rules, imports, activeImports, prefix };
 }
 
 export function addStyles(styles: ReturnType<typeof inspectStyles>, major: number, config: string, warnings: string[]) {
   const { before, file, root, rules, imports } = styles;
   const layers = rules.filter(rule => rule.name === 'tailwind').map(rule => rule.params);
   const lines: string[] = [];
+  // Both majors honor @config. Only the selected root config has been
+  // checked for prefixes and screens.
+  const configs = rules.filter(rule => rule.name === 'config');
+  const expected = `../${config}`;
+  for (const rule of configs) {
+    const path = /^(['"])(.+)\1$/.exec(rule.params)?.[2];
+    if (!path || posix.normalize(path) !== expected || (major === 3 && configs.length > 1)) {
+      throw new Error(
+        `Unsupported @config in ${file}. Point it at "${expected}" or configure Tailwind manually and use --templates-only.`,
+      );
+    }
+  }
   if (major === 4) {
     if (layers.length) {
       throw new Error('Found Tailwind 3 directives with Tailwind 4. Upgrade the stylesheet or use --templates-only.');
@@ -68,7 +83,9 @@ export function addStyles(styles: ReturnType<typeof inspectStyles>, major: numbe
     else {
       // Split imports need both the utility generator and the theme tokens
       // used by classes such as gap-4. URL imports are not expanded by Tailwind.
-      const entries = imports.map(rule => /^(['"])tailwindcss(?:\/([\w-]+)(?:\.css)?)?\1(?:\s|$)/.exec(rule.params));
+      const entries = styles.activeImports.map(rule =>
+        /^(['"])tailwindcss(?:\/([\w-]+)(?:\.css)?)?\1(?:\s|$)/.exec(rule.params),
+      );
       const full = entries.some(entry => entry && (!entry[2] || entry[2] === 'index'));
       const split = ['theme', 'utilities'].every(name => entries.some(entry => entry?.[2] === name));
       if (!full && !split) {
@@ -78,18 +95,7 @@ export function addStyles(styles: ReturnType<typeof inspectStyles>, major: numbe
       }
     }
 
-    // Only the selected root config has been checked for prefixes and screens.
-    const configs = rules.filter(rule => rule.name === 'config');
-    const expected = `../${config}`;
     if (!configs.length) lines.push(`@config "${expected}";`);
-    for (const rule of configs) {
-      const path = /^(['"])(.+)\1$/.exec(rule.params)?.[2];
-      if (!path || posix.normalize(path) !== expected) {
-        throw new Error(
-          `Unsupported @config in ${file}. Point it at "${expected}" or configure Tailwind manually and use --templates-only.`,
-        );
-      }
-    }
   } else {
     const directives = ['base', 'components', 'utilities'];
     const missing = directives.filter(name => !layers.includes(name)).map(name => `@tailwind ${name};`);

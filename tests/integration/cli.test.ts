@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { existsSync, symlinkSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, matchesGlob } from 'node:path';
 import { expect, test, type TestContext } from 'vitest';
 
 const cli = join(__dirname, '../../dist/main.js');
@@ -84,6 +84,22 @@ test('sets up an Angular project and leaves templates, styles, manifest and conf
 test('rejects a missing target with a useful diagnostic', t => {
   const { migrate } = project(t, {});
   expect(migrate('missing', 1)).toContain('does not exist');
+});
+
+test('includes every migrated HTML extension in generated Tailwind content', t => {
+  const files = ['htm', 'html', 'HTM', 'HTML', 'HtM', 'hTmL'].map((ext, i) => `src/card${i}.${ext}`);
+  const { read, migrate } = project(t, {
+    'package.json': '{}',
+    ...Object.fromEntries(files.map(file => [file, '<div fxLayout="row"></div>'])),
+  });
+  migrate('.', 0, '--skip-install');
+  const glob = read('tailwind.config.js').match(/content: \['([^']+)'\]/)?.[1];
+  expect(glob).toBeDefined();
+  for (const file of files) {
+    expect(read(file)).toBe('<div class="flex flex-row"></div>');
+    expect(matchesGlob('./' + file, glob!)).toBe(true);
+  }
+  expect(matchesGlob('./src/app.ts', glob!)).toBe(true);
 });
 
 test('allows an explicit config format and keeps Flex-Layout for inline directives', t => {
@@ -177,6 +193,21 @@ test('does not replace existing configuration or silently change an existing Tai
   expect(read('tailwind.config.ts')).toBe('export default {}');
 });
 
+test.for(['^3.4.0 || ^4.0.0', '>=3.4', '>=4.0.0 <6.0.0', '3.4.17 || 4.0.0-beta.1'])(
+  'rejects ambiguous Tailwind range %s',
+  (tailwindcss, t) => {
+    const files = {
+      'package.json': JSON.stringify({ dependencies: { tailwindcss, '@angular/flex-layout': '15' } }),
+      'src/card.html': '<div fxLayout="row"></div>',
+    };
+    const { exists, read, migrate } = project(t, files);
+    expect(JSON.parse(migrate('.', 1, '--json')).error).toContain('multiple majors');
+    for (const [file, text] of Object.entries(files)) expect(read(file)).toBe(text);
+    expect(exists('src/styles.css')).toBe(false);
+    expect(exists('installs.log')).toBe(false);
+  },
+);
+
 test.for([
   {
     major: 3,
@@ -186,6 +217,12 @@ test.for([
     extension: 'cjs',
   },
   { major: 3, styles: '', config: 'export default { ["prefix"]: `tw-` as const } satisfies Config;', extension: 'ts' },
+  {
+    major: 3,
+    styles: '@config "../tailwind.config.cjs";',
+    config: "const key = 'prefix'; module.exports = { [key]: 'other-', prefix: 'tw-' };",
+    extension: 'cjs',
+  },
   { major: 4, styles: '@import "tailwindcss" prefix(tw);', config: '', extension: 'cjs' },
   {
     major: 4,
@@ -198,7 +235,7 @@ test.for([
 ])('uses a static Tailwind $major prefix without evaluating config', ({ major, styles, config, extension }, t) => {
   const file = 'tailwind.config.' + extension;
   const html =
-    '<div class="card" fxLayout.xs="column" fxLayout="row"><i fxFlexOrder.xs="-2"></i><p [fxFlex]="size"></p></div>';
+    '<div class="card" fxLayout.xs="column" fxLayout="row"><i fxFlexOrder.xs="-2"></i></div><p [fxFlex]="size"></p>';
   const { read, migrate } = project(t, {
     'package.json': JSON.stringify({ dependencies: { tailwindcss: `^${major}.0.0`, '@angular/flex-layout': '15' } }),
     'src/card.html': html,
@@ -215,10 +252,24 @@ test.for([
   if (styles) expect(read('src/styles.css')).toContain(styles.split('\n')[0]);
   expect(read('src/card.html')).toBe(
     major === 3
-      ? '<div class="card tw-flex tw-flex-row xs:tw-flex xs:tw-flex-col"><i class="xs:-tw-order-2"></i><p [fxFlex]="size"></p></div>'
-      : '<div class="card tw:flex tw:flex-row tw:xs:flex tw:xs:flex-col"><i class="tw:xs:-order-2"></i><p [fxFlex]="size"></p></div>',
+      ? '<div class="card tw-flex tw-flex-row xs:tw-flex xs:tw-flex-col"><i class="xs:-tw-order-2"></i></div><p [fxFlex]="size"></p>'
+      : '<div class="card tw:flex tw:flex-row tw:xs:flex tw:xs:flex-col"><i class="tw:xs:-order-2"></i></div><p [fxFlex]="size"></p>',
   );
   expect(JSON.parse(migrate('.', 0, '--json')).changes).toEqual([]);
+});
+
+test('keeps unresolved child sizing with its responsive parent and migrates an independent sibling', t => {
+  const section =
+    '<section fxLayout="row" fxLayout.xs="column"><i style="flex:none" fxFlex="50"></i><b fxFlex="100"></b></section>';
+  const { read, migrate } = project(t, {
+    'package.json': '{"dependencies":{"@angular/flex-layout":"15"}}',
+    'src/card.html': section + '<div fxLayout="row"></div>',
+  });
+  const result = JSON.parse(migrate('.', 0, '--skip-install', '--json'));
+  expect(result.warnings.join(' ')).toContain('fxLayout.xs');
+  expect(JSON.parse(read('package.json')).dependencies['@angular/flex-layout']).toBe('15');
+  expect(read('src/card.html')).toBe(section + '<div class="flex flex-row"></div>');
+  expect(JSON.parse(migrate('.', 0, '--dry-run', '--json')).changes).toEqual([]);
 });
 
 test('checks only the exported config when an unrelated object also has a prefix', t => {
@@ -260,6 +311,8 @@ test.for([
   { major: 3, styles: '', config: "module.exports = {content:['./src/**/*'], 'prefix': process.env.PREFIX};" },
   { major: 3, styles: '', config: "module.exports = { prefix: 'tw-' + suffix };" },
   { major: 3, styles: '', config: "module.exports = { prefix: 'tw-', ...overrides };" },
+  { major: 3, styles: '', config: "const key = 'prefix'; module.exports = { [key]: 'tw-', content:['./src/**/*'] };" },
+  { major: 3, styles: '', config: "module.exports = { prefix: 'tw-', [key]: 'other-' };" },
   { major: 3, styles: '', config: "const shared = { prefix: 'tw-' }; module.exports={ ...shared, theme:{} };" },
   { major: 3, styles: '', config: 'module.exports = {}; module.exports.prefix = getPrefix();' },
   { major: 3, styles: '', config: "module.exports = { prefix: 'tw-', prefix: 'other-' };" },
@@ -283,6 +336,8 @@ test.for([
 
 test.for([
   ['@import "tailwindcss/theme.css" layer(theme);', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss" reference;', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss/theme.css"; @import "tailwindcss/utilities.css" reference;', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss/utilities.css" layer(utilities);', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss/preflight.css" layer(base);', 'Incomplete Tailwind setup'],
   ['@import url("tailwindcss");', 'Incomplete Tailwind setup'],
@@ -298,6 +353,34 @@ test.for([
   for (const [file, text] of Object.entries(files)) expect(read(file)).toBe(text);
   expect(exists('tailwind.config.cjs')).toBe(false);
   expect(exists('installs.log')).toBe(false);
+});
+
+test('rejects a Tailwind 3 stylesheet selecting a different config before writing', t => {
+  const files = {
+    'package.json': '{"dependencies":{"tailwindcss":"3.4.17","@angular/flex-layout":"15"}}',
+    'src/card.html': '<div fxLayout="row"></div>',
+    'src/styles.css': '@config "../custom.cjs"; @tailwind base; @tailwind components; @tailwind utilities;',
+    'custom.cjs': "module.exports = { prefix: 'tw-', content: ['./src/**/*.html'] };",
+  };
+  const { exists, read, migrate } = project(t, files);
+  for (const flags of [['--dry-run'], []]) {
+    expect(JSON.parse(migrate('.', 1, '--json', ...flags)).error).toContain('Unsupported @config');
+  }
+  for (const [file, text] of Object.entries(files)) expect(read(file)).toBe(text);
+  expect(exists('tailwind.config.js')).toBe(false);
+  expect(exists('installs.log')).toBe(false);
+});
+
+test('accepts a reference alongside an active Tailwind 4 import', t => {
+  const styles = '@import "tailwindcss" reference;\n@import "tailwindcss";';
+  const { read, migrate } = project(t, {
+    'package.json': '{"dependencies":{"tailwindcss":"^4.0.0"}}',
+    'src/card.html': '<div fxLayout="row"></div>',
+    'src/styles.css': styles,
+  });
+  migrate('.', 0, '--skip-install');
+  expect(read('src/styles.css')).toBe(styles + '\n@config "../tailwind.config.cjs";\n');
+  expect(read('src/card.html')).toBe('<div class="flex flex-row"></div>');
 });
 
 test('accepts split theme and utilities imports with the selected config', t => {

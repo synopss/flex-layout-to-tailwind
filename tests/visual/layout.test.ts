@@ -101,6 +101,8 @@ function measureResponsive(page: Page) {
     const [right, left] = children('gap-reverse');
     const [a, b] = children('hidden-gap');
     const [last, firstInOrder] = children('ordered-gap');
+    const [leftCard, rightCard] = children('conditional-gap');
+    const [firstLine, secondLine] = children('wrapped-gap');
     const column = gap.flexDirection === 'column';
     return {
       hiddenDisplay: style('hidden-layout').display,
@@ -117,6 +119,15 @@ function measureResponsive(page: Page) {
       emptyText: style('empty-text').display,
       boundHide: style('bound-hide').display,
       boundGrid: style('bound-grid').display,
+      implicitWidths: children('implicit-row').map(rect => rect.width),
+      conditionalDisplay: style('conditional').display,
+      conditionalGap: rightCard.left - leftCard.right,
+      wrappedGap: secondLine.top - firstLine.top,
+      gridPadding: Array.from(document.querySelectorAll('#grid-gap > i'), item => {
+        const { paddingRight, paddingBottom } = getComputedStyle(item);
+        return [paddingRight, paddingBottom];
+      }),
+      gridDisplays: [style('space-grid').display, style('entity-grid').display],
       item: [style('bound-item').flexGrow, style('bound-item').flexShrink, style('bound-item').maxWidth],
       length: [style('bound-length').minWidth, style('bound-length').maxWidth],
       gapWithOffset: offsetChild.left - start.right,
@@ -178,6 +189,12 @@ test.for([375, 599, 600, 768, 959, 960, 1024, 1279, 1280, 1440])(
         emptyText: 'none',
         boundHide: 'none',
         boundGrid: 'inline-grid',
+        implicitWidths: [160, 160],
+        conditionalDisplay: 'flex',
+        conditionalGap: 32,
+        wrappedGap: 160,
+        gridPadding: Array(3).fill(['8px', '8px']),
+        gridDisplays: ['inline-grid', 'grid'],
         item: ['2', '1', '50%'],
         length: ['100px', '100px'],
         gapWithOffset: 40,

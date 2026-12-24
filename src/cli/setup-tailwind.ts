@@ -41,7 +41,7 @@ function configPrefix(config: string, contents: string) {
     if (/\bprefix\b|\.\.\./.test(source)) rejectPrefix(config, 'Cannot identify the exported config object.');
     return;
   }
-  let unresolvedSpread = false;
+  let unresolvedOverride = false;
   const key = /^\s*(?:get\s+)?(?:prefix|"prefix"|\[\s*"prefix"\s*\])(?=\s*[:,}(])/;
   let depth = 0;
   let prefix: string | undefined;
@@ -53,16 +53,21 @@ function configPrefix(config: string, contents: string) {
     if ('{[('.includes(match[0])) depth++;
     if (depth !== 1) continue;
     const rest = object.slice(match.index + 1);
-    if (/^\s*\.\.\./.test(rest)) unresolvedSpread = true;
+    // A computed key can resolve to "prefix" at runtime. Like a spread,
+    // it is safe only when a later literal sets the final prefix.
+    if (/^\s*(?:\.\.\.|(?:(?:get|set|async)\s*)?\*?\s*\[(?!\s*"[\w-]*"\s*\]))/.test(rest)) {
+      unresolvedOverride = true;
+    }
     const property = key.exec(rest);
     if (!property) continue;
     const value = /^\s*:\s*"([\w-]*)"(?:\s+as\s+const)?\s*[,}]/.exec(rest.slice(property[0].length))?.[1];
     if (value === undefined) rejectPrefix(config, 'Use a static string with letters, digits, underscores or hyphens.');
     if (prefix !== undefined && prefix !== value) rejectPrefix(config, 'Conflicting config prefixes.');
     prefix = value;
-    unresolvedSpread = false;
+    unresolvedOverride = false;
   }
-  if (unresolvedSpread) rejectPrefix(config, 'A spread may override the prefix. Set the prefix last.');
+  if (unresolvedOverride)
+    rejectPrefix(config, 'A spread or computed key may override the prefix. Set the prefix last.');
   return prefix;
 }
 

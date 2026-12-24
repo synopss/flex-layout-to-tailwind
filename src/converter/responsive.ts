@@ -9,6 +9,7 @@ import {
 } from '../util/flex-layout';
 import { parentClasses } from '../util/html';
 import { TAILWIND_LAYOUT_VALUES } from '../util/tailwind';
+import { preserveSizing } from './bindings';
 import { isLiteral } from './literals';
 
 export type ParentLayout = { direction?: string; wrap?: boolean };
@@ -37,11 +38,8 @@ function preserveDependencies(element: Element, groups: DirectiveGroups) {
   const sizing = ['fxFlex', 'fxGrow', 'fxShrink'] as const;
   const manualFlex =
     names.some(name => /^(?:\[|bind-)(?:fxFlex|fxGrow|fxShrink)(?:\.|\]|$)/.test(name)) ||
-    [...groups].some(
-      ([key, group]) =>
-        (key && group.fxFlex === undefined && (group.fxGrow !== undefined || group.fxShrink !== undefined)) ||
-        sizing.some(name => group[name] !== undefined && !isLiteral(name, group[name])),
-    );
+    (names.some(name => /^(?:fxFlex|fxGrow|fxShrink)(?:\.|$)/.test(name)) && preserveSizing(element)) ||
+    [...groups.values()].some(group => sizing.some(name => group[name] !== undefined && !isLiteral(name, group[name])));
   for (const [key, group] of groups) {
     if (manualFlex) for (const name of sizing) delete group[name];
     if (inlineGrid) {

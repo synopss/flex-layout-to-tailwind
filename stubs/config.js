@@ -1,5 +1,5 @@
 module.exports = {
-  content: ['./src/**/*.{html,ts}'],
+  content: ['./src/**/*.{[hH][tT][mM],[hH][tT][mM][lL],ts}'],
   theme: {
     screens: {
       xs: {

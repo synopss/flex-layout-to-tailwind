@@ -1,41 +1,40 @@
-import { expectValidChildConversion, expectValidConversion } from '../../../util/test-util';
+import { expectValidConversion } from '../../../util/test-util';
 import { transformTemplate } from '../../transform';
 
 describe('fxLayoutGap directive migration', () => {
-  it('should convert fxLayoutGap with no value', () => {
-    expectValidConversion(`<div fxLayoutGap></div>`, 'flex');
+  it.each([
+    ['fxLayoutGap', ''],
+    ['fxLayoutGap=""', ''],
+    ['fxLayoutGap="0px"', ' gap-0'],
+    ['fxLayoutGap="1px"', ' gap-px'],
+    ['fxLayoutGap="20px"', ' gap-5'],
+    ['fxLayoutGap="18px"', ' gap-[18px]'],
+    ['fxLayoutGap="10vh"', ' gap-[10vh]'],
+    ['fxLayoutGap="10vw"', ' gap-[10vw]'],
+    ['fxLayoutGap="10%"', ' gap-x-[10%]'],
+    ['fxLayoutGap.xs="10px"', ' xs:gap-2.5'],
+  ])('converts %s on a row', (attribute, classes) => {
+    expectValidConversion(`<div fxLayout="row" ${attribute}></div>`, 'flex flex-row' + classes);
   });
 
-  it('should convert fxLayoutGap with empty value', () => {
-    expectValidConversion(`<div fxLayoutGap=""></div>`, 'flex');
+  it.each([
+    'fxLayoutGap="10%"',
+    'fxLayoutGap="10px"',
+    'fxLayoutGap.xs="10px"',
+    'fxLayoutGap="10px" fxLayout.xs="row"',
+    'fxLayout.sm="row" fxLayoutGap.xs="10px"',
+    'fxLayout="row" fxLayout.xs="{{ direction }}" fxLayoutGap="10px"',
+    'fxLayout="row" [fxLayoutGap]="gap"',
+  ])('preserves %s when a layout or gap is unknown in any active range', attrs => {
+    const html = `<section ${attrs}><div>A</div><div>B</div></section>`;
+    const result = transformTemplate(html);
+    expect(result.html).toBe(html);
+    expect(result.warnings.some(warning => warning.includes('fxLayoutGap'))).toBe(true);
+    expect(transformTemplate(result.html)).toEqual(result);
   });
 
-  it('should convert fxLayoutGap="0"', () => {
-    expectValidConversion(`<div fxLayoutGap="0px"></div>`, 'flex gap-0');
-  });
-
-  it('should convert fxLayoutGap="1px"', () => {
-    expectValidConversion(`<div fxLayoutGap="1px"></div>`, 'flex gap-px');
-  });
-
-  it('should convert fxLayoutGap with valid tailwind px value', () => {
-    expectValidConversion(`<div fxLayoutGap="20px"></div>`, 'flex gap-5');
-  });
-
-  it('should convert fxLayoutGap with non-valid tailwind px value', () => {
-    expectValidConversion(`<div fxLayoutGap="18px"></div>`, 'flex gap-[18px]');
-  });
-
-  it('should convert fxLayoutGap with vh value', () => {
-    expectValidConversion(`<div fxLayoutGap="10vh"></div>`, 'flex gap-[10vh]');
-  });
-
-  it('should convert fxLayoutGap with vw value', () => {
-    expectValidConversion(`<div fxLayoutGap="10vw"></div>`, 'flex gap-[10vw]');
-  });
-
-  it('should convert fxLayoutGap with % value', () => {
-    expectValidConversion(`<div fxLayoutGap="10%"></div>`, 'flex gap-x-[10%]');
+  it('allows a gap and layout that only apply together', () => {
+    expectValidConversion('<div fxLayoutGap.xs="8px" fxLayout.xs="row"></div>', 'xs:flex xs:flex-row xs:gap-2');
   });
 
   it('should convert fxLayoutGap with % value with fxLayout="column"', () => {
@@ -63,38 +62,109 @@ describe('fxLayoutGap directive migration', () => {
     );
   });
 
-  it('should convert fxLayoutGap with grid and valid tailwind px value"', () => {
-    expectValidConversion(`<div fxLayoutGap="20px grid"><div>child</div></div>`, 'flex -mr-5 -mb-5');
-    expectValidChildConversion(`<div fxLayoutGap="20px grid"><div>child</div></div>`, 'pr-5 pb-5');
+  it.each([
+    ['20px', '5'],
+    ['18px', '[18px]'],
+    ['10%', '[10%]'],
+    ['10vh', '[10vh]'],
+    ['10vw', '[10vw]'],
+  ])('targets rendered children for %s grid spacing without changing the host display', (size, amount) => {
+    const children = '<ng-container><i>1</i><i>2</i></ng-container><i ngNonBindable>A</i>';
+    const result = transformTemplate(`<div fxLayoutGap="${size} grid">${children}</div>`);
+    const classes = `-mr-${amount} -mb-${amount} [&>*]:pr-${amount} [&>*]:pb-${amount}`;
+    expect(result).toEqual({ html: `<div class="${classes}">${children}</div>`, warnings: [] });
+    expect(transformTemplate(result.html)).toEqual(result);
   });
 
-  it('should convert fxLayoutGap with grid and non-valid tailwind px value"', () => {
-    expectValidConversion(`<div fxLayoutGap="18px grid"><div>child</div></div>`, 'flex -mr-[18px] -mb-[18px]');
-    expectValidChildConversion(`<div fxLayoutGap="18px grid"><div>child</div></div>`, 'pr-[18px] pb-[18px]');
+  it.each([
+    [3, 'tw-', 'tw-flex tw-flex-row xs:-tw-mr-5 xs:-tw-mb-5 xs:[&>*]:tw-pr-5 xs:[&>*]:tw-pb-5'],
+    [4, 'tw', 'tw:flex tw:flex-row tw:xs:-mr-5 tw:xs:-mb-5 tw:xs:[&>*]:pr-5 tw:xs:[&>*]:pb-5'],
+  ] as const)('prefixes grid spacing on Tailwind %i', (major, prefix, classes) => {
+    const input = '<div fxLayout="row" fxLayoutGap.xs="20px grid"><i ngNonBindable></i></div>';
+    const result = transformTemplate(input, { major, prefix });
+    expect(result).toEqual({ html: `<div class="${classes}"><i ngNonBindable></i></div>`, warnings: [] });
+    expect(transformTemplate(result.html, { major, prefix })).toEqual(result);
+  });
+});
+
+describe('fixed gaps in wrapping layouts', () => {
+  it.each([
+    ['row wrap', 'flex-row flex-wrap', 'mr'],
+    ['row-reverse wrap', 'flex-row-reverse flex-wrap', 'ml'],
+    ['column wrap-reverse', 'flex-col flex-wrap-reverse', 'mb'],
+    ['column-reverse wrap', 'flex-col-reverse flex-wrap', 'mt'],
+  ])('preserves the trailing margin for %s', (layout, direction, edge) => {
+    const result = transformTemplate(`<div fxLayout="${layout}" fxLayoutGap="10px"><i>A</i><i>B</i></div>`);
+    expect(result).toEqual({
+      html: `<div class="flex ${direction} [&>*:not(:last-child)]:${edge}-2.5"><i>A</i><i>B</i></div>`,
+      warnings: [],
+    });
+    expect(transformTemplate(result.html)).toEqual(result);
   });
 
-  it('should convert fxLayoutGap with grid and % value"', () => {
-    expectValidConversion(`<div fxLayoutGap="10% grid"><div>child</div></div>`, 'flex -mr-[10%] -mb-[10%]');
-    expectValidChildConversion(`<div fxLayoutGap="10% grid"><div>child</div></div>`, 'pr-[10%] pb-[10%]');
+  it.each([
+    [
+      'fxLayout="row wrap" fxLayout.xs="row"',
+      'flex-row flex-wrap [&>*:not(:last-child)]:mr-2 xs:flex xs:flex-row xs:flex-nowrap xs:[&>*:not(:last-child)]:mr-0 xs:gap-2',
+    ],
+    [
+      'fxLayout.xs="column wrap" fxLayout="row"',
+      'flex-row gap-2 xs:flex xs:flex-col xs:flex-wrap xs:gap-0 xs:[&>*:not(:last-child)]:mb-2',
+    ],
+  ])('clears stale spacing across %s', (attrs, classes) => {
+    const result = transformTemplate(`<div ${attrs} fxLayoutGap="8px"><i>A</i><i>B</i></div>`);
+    expect(result).toEqual({ html: `<div class="flex ${classes}"><i>A</i><i>B</i></div>`, warnings: [] });
+    expect(transformTemplate(result.html)).toEqual(result);
   });
 
-  it('should convert fxLayoutGap with grid and vh value"', () => {
-    expectValidConversion(`<div fxLayoutGap="10vh grid"><div>child</div></div>`, 'flex -mr-[10vh] -mb-[10vh]');
-    expectValidChildConversion(`<div fxLayoutGap="10vh grid"><div>child</div></div>`, 'pr-[10vh] pb-[10vh]');
+  it.each([
+    'fxHide.xs',
+    'fxFlexOrder="1"',
+    'class="hidden"',
+    `class="{{ visible ? '' : 'hidden' }}"`,
+    '[attr.class]="classes"',
+    `[attr.style]="'display:none'"`,
+    'data-bind-attr.class="classes"',
+  ])('keeps wrapped gaps with %s for review', attr => {
+    const html = `<div fxLayout="row wrap" fxLayoutGap="8px"><i>A</i><i ${attr}>B</i></div>`;
+    const result = transformTemplate(html);
+    expect(result.html).toBe(html);
+    expect(result.warnings).toContain('Manual migration required for fxLayoutGap');
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+});
+
+describe('inline styles competing with gap utilities', () => {
+  it.each([
+    ['fxLayoutGap="8px" fxLayout="row wrap"', '<i style="margin-right:0">A</i>'],
+    ['fxLayout="column" fxLayoutGap.xs="10%"', '<i [style.marginBottom.px]="size">A</i>'],
+    ['fxLayout="row" fxLayoutGap="8px"', '<ng-container><i style="margin:0">A</i></ng-container>'],
+    ['fxLayout="row" fxLayoutGap="8px" style="color:red; column-gap:4px"', '<i>A</i>'],
+    ['[style.rowGap.px]="size" fxLayoutGap="8px" fxLayout="column"', '<i>A</i>'],
+    ['fxLayoutGap="8px grid" style="margin:0"', '<i>A</i>'],
+    ['bind-style.margin-bottom="size" fxLayoutGap="8px grid"', '<i>A</i>'],
+    ['fxLayoutGap="8px grid"', '<i ngNonBindable style="padding:0">A</i>'],
+    [
+      'fxLayoutGap="8px grid"',
+      '<ng-container><ng-container><i style="padding-right:0">A</i></ng-container></ng-container>',
+    ],
+    ['fxLayoutGap.xs="8px grid"', '<ng-container><i data-[style.paddingRight.px]="size">A</i></ng-container>'],
+    ['fxLayoutGap="8px grid"', '<ng-container><i [ngStyle]="styles">A</i></ng-container>'],
+  ])('preserves %s with %s for manual review', (attrs, child) => {
+    const html = `<section ${attrs}>${child}<b>B</b></section>`;
+    const result = transformTemplate(html);
+    expect(result.html).toBe(html);
+    expect(result.warnings).toContainEqual(expect.stringContaining('fxLayoutGap'));
+    expect(transformTemplate(result.html)).toEqual(result);
   });
 
-  it('should convert fxLayoutGap with grid and vw value"', () => {
-    expectValidConversion(`<div fxLayoutGap="10vw grid"><div>child</div></div>`, 'flex -mr-[10vw] -mb-[10vw]');
-    expectValidChildConversion(`<div fxLayoutGap="10vw grid"><div>child</div></div>`, 'pr-[10vw] pb-[10vw]');
-  });
-
-  it('should convert fxLayoutGap with breakpoint', () => {
-    expectValidConversion(`<div fxLayoutGap.xs></div>`, 'xs:flex');
-  });
-
-  it('should convert fxLayoutGap with grid and breakpoint"', () => {
-    expectValidConversion(`<div fxLayoutGap.xs="20px grid"><div>child</div></div>`, 'xs:flex xs:-mr-5 xs:-mb-5');
-    expectValidChildConversion(`<div fxLayoutGap.xs="20px grid"><div>child</div></div>`, 'xs:pr-5 xs:pb-5');
+  it('ignores unrelated declarations and spacing below rendered children', () => {
+    const children = '<ng-container><i [style.width.px]="width"><span style="padding:0">A</span></i></ng-container>';
+    const result = transformTemplate(`<section style="color:red" fxLayoutGap="8px grid">${children}</section>`);
+    expect(result.html).toContain('class="-mr-2 -mb-2 [&>*]:pr-2 [&>*]:pb-2"');
+    expect(result.html).toContain(children);
+    expect(result.warnings).toEqual([]);
+    expect(transformTemplate(result.html)).toEqual(result);
   });
 });
 
@@ -131,7 +201,7 @@ describe('percentage gaps with responsive children', () => {
   it.each([
     [
       'fxLayout="row" fxLayoutGap.xs="10%"',
-      'flex flex-row xs:flex xs:gap-x-[10%]',
+      'flex flex-row xs:gap-x-[10%]',
       'fxFlexOrder="2" fxFlexOffset="8px"',
       'order-2 ml-2',
     ],
@@ -184,6 +254,7 @@ describe('percentage gaps with responsive children', () => {
 
 it.each([
   [3, 'tw-', 'class="tw-hidden"'],
+  [3, 'tw-', 'ngNonBindable class="tw-hidden"'],
   [3, 'tw-', 'class="tw-order-2"'],
   [3, 'tw-', '[class.tw-hidden]="hide"'],
   [4, 'tw', '[class.tw:hidden]="hide"'],

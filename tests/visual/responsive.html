@@ -46,4 +46,19 @@
     <i id="bound-length" fxFlex="100px" [fxGrow]="grow" [fxShrink]="shrink"></i><b fxFlex="300px"></b>
   </div>
   <div id="bound-grid" gdColumns="1fr 1fr" [gdInline]="inline"><i>A</i><i>B</i></div>
+  <div id="implicit-row"><ng-container><i fxFlex="50" [fxGrow]="grow">A</i><i fxFlex="50">B</i></ng-container></div>
+  <div id="conditional" class="{{ label === 'Other' ? 'panel flex highlight' : 'panel' }}" fxLayout="column">
+    <i>A</i><i>B</i>
+  </div>
+  <div id="conditional-gap" class="{{ label === 'Other' ? 'x gap-x-[10%] y' : 'x' }}" fxLayout="row" fxLayoutGap="10%">
+    <i>A</i><i>B</i>
+  </div>
+  <div id="grid-gap" fxLayout="row" fxLayoutGap="8px grid">
+    <ng-container><i>A</i><i>B</i></ng-container><i ngNonBindable>C</i>
+  </div>
+  <div id="wrapped-gap" style="height:320px" fxLayout="row wrap" fxLayoutGap="10px">
+    <i style="width:160px">A</i><i style="width:160px">B</i>
+  </div>
+  <div id="space-grid" gdColumns="1fr" gdInline=" false "><i>A</i></div>
+  <div id="entity-grid" gdColumns="1fr" gdInline="&#102;alse"><i>A</i></div>
 </aside>

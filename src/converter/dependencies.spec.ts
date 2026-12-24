@@ -2,6 +2,12 @@ import { transformTemplate } from './transform';
 
 describe('dependent directive inputs', () => {
   it.each([
+    'style="flex:none" fxFlex="50"',
+    'fxFlex="50" style="color: red; flex: none"',
+    'fxFlex.xs="50" [style.maxWidth.px]="cap" fxFlex="100"',
+    'fxGrow="2" fxFlex="100px" [style.flex-grow]="amount"',
+    'fxFlex="50" [class.max-w-full]="wide"',
+    'data-bind-class.basis-full="wide" fxFlex="50" [fxShrink]="shrink"',
     'style="flex:none" [fxFlex]="compact ? 100 : 50"',
     'style="flex:none" fxFlex="50" [fxGrow]="0"',
     'style="min-width:0" fxFlex="100px" [fxGrow]="grow"',
@@ -25,6 +31,81 @@ describe('dependent directive inputs', () => {
     expect(result.html).toBe(`<div ${attrs} class="order-2"></div>`);
     expect(result.warnings.length).toBeGreaterThan(0);
     expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it.each([
+    `[attr.class]="wide ? 'max-w-full' : ''"`,
+    `[class]="wide ? 'max-w-full' : ''"`,
+    `[ngClass]="{'max-w-full': wide}"`,
+    `class="card {{ wide ? 'max-w-full' : '' }}"`,
+    'class="{{ classes }}"',
+    '[className]="classes"',
+    'data-bind-class="classes"',
+    'style="/* fallback */ flex:none"',
+    'style="flex&#58;none"',
+    'style="color:red; flex-basis /* override */ : 50px"',
+    'style="box-sizing:content-box;padding:20px"',
+    '[style.boxSizing]="model"',
+    '[style.box-sizing]="model"',
+  ])('protects static and bound sizing from %s', conflict => {
+    for (const sizing of ['fxFlex="50"', 'fxFlex="50" [fxGrow]="grow"']) {
+      for (const attrs of [`${conflict} ${sizing}`, `${sizing} ${conflict}`]) {
+        const html = `<i ${attrs}></i>`;
+        const result = transformTemplate(html);
+        expect(result.html).toBe(html);
+        expect(result.warnings).toContain('Manual migration required for fxFlex');
+        expect(transformTemplate(result.html)).toEqual(result);
+      }
+    }
+  });
+
+  it('still converts sizing beside a specific unrelated class and commented-out styles', () => {
+    const result = transformTemplate('<i [class.active]="active" style="/* flex:none */color:red" fxFlex="50"></i>');
+    expect(result.html).toContain('max-w-[50%]');
+    expect(result.warnings).toEqual([]);
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it.each([
+    'fxFlex="50" fxFlex.xs="40" fxShrink.xs="0"',
+    'fxGrow.xs="2" fxFlex.xs="40" fxFlex="50"',
+    'fxFlex.xs="40" [fxShrink.xs]="0" fxFlex="50"',
+    'fxShrink.xs="0" [fxFlex.xs]="compact ? 40 : 80" fxFlex="50"',
+    'fxFlex.gt-xs="40" fxGrow.gt-xs="2" fxFlex.md="50"',
+    'fxFlex="50" fxGrow.custom="2"',
+  ])('keeps unsupported responsive factors and their owners together for %s', attributes => {
+    for (const direction of ['row wrap', 'column']) {
+      const input = `<section fxLayout="${direction}"><i ${attributes}></i></section>`;
+      const result = transformTemplate(input);
+      expect(result.html).toContain(`<i ${attributes}></i>`);
+      expect(result.warnings).toContainEqual(expect.stringMatching(/fx(?:Grow|Shrink)\./));
+      expect(transformTemplate(result.html)).toEqual(result);
+    }
+  });
+
+  it.each([
+    [undefined, 'max-w-full'],
+    [undefined, 'basis-full'],
+    [undefined, 'md:flex-1'],
+    [undefined, 'grow-0'],
+    [undefined, '[max-width:100%]'],
+    [undefined, '[box-sizing:content-box]'],
+    [{ major: 3, prefix: 'tw-' }, 'tw-max-w-full'],
+    [{ major: 3, prefix: 'tw-' }, '[flex:none]'],
+    [{ major: 3, prefix: 'tw-' }, 'xs:!tw-shrink-0'],
+    [{ major: 4, prefix: 'tw' }, 'tw:max-w-full'],
+    [{ major: 4, prefix: 'tw' }, 'tw:xs:grow-0!'],
+  ] as const)('checks existing sizing utilities with prefix %j and class %s', (prefix, token) => {
+    for (const family of ['fxFlex="1 0 50%"', '[fxFlex]="compact ? 100 : 50" [fxShrink]="shrink"']) {
+      const classes = `class="card ${token}"`;
+      for (const attrs of [`${family} ${classes}`, `${classes} ${family}`]) {
+        const input = `<div ${attrs}></div>`;
+        const result = transformTemplate(input, prefix);
+        expect(result.html).toBe(input);
+        expect(result.warnings).toContainEqual(expect.stringContaining('fxFlex'));
+        expect(transformTemplate(result.html, prefix)).toEqual(result);
+      }
+    }
   });
 
   it('ignores plain HTML data attributes', () => {

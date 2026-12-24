@@ -40,11 +40,8 @@ function editTag(html: string, element: Element, before: Record<string, string>,
       edits.push({ start: cursor, end, replacement: additions.length ? whitespace + additions.join(' ') : '' });
       additions.length = 0;
     } else if (name === 'class' && before.class !== after.class) {
-      const existing = new Set(before.class.split(/\s+/));
-      const added = after.class
-        .split(/\s+/)
-        .filter(token => token && !existing.has(token))
-        .join(' ');
+      // addClasses appends to the original text, including any interpolation.
+      const added = after.class.slice(before.class.length).trim();
       if (added) {
         const last = raw.at(-1);
         if (last === '"' || last === "'") {
@@ -58,7 +55,7 @@ function editTag(html: string, element: Element, before: Record<string, string>,
     cursor = end;
   }
 
-  // Grid gaps also add padding to children that have no directives.
+  // Implicit flex parents can gain a class without removing a directive.
   if (additions.length) edits.push({ start, end: start, replacement: ' ' + additions.join(' ') });
   return !removed.size && (before.class === undefined || seen.has('class'));
 }
@@ -68,8 +65,7 @@ export function transformTemplate(html: string, prefix?: TailwindPrefix): { html
   if (masked === undefined) return { html, warnings: ['Unbalanced Angular expression. Template left unchanged.'] };
   const elements = templateElements(loadHtml(masked));
   if (prefix) setPrefix(elements, prefix);
-  const originals = elements.map(element => ({ ...element.attribs }));
-  convertFile(elements);
+  const originals = convertFile(elements);
 
   const warnings = new Set<string>();
   const edits: Edit[] = [];

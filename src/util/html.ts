@@ -1,8 +1,8 @@
 import { type Document, type Element, isTag } from 'domhandler';
 import { parseDocument } from 'htmlparser2';
+import { expressionEnd } from './expression';
 import { prefixUtility, type TailwindPrefix } from './prefix';
 
-// Grid gaps can add utilities to a child before its own directives run.
 const prefixes = new WeakMap<Element, TailwindPrefix>();
 
 export function setPrefix(elements: Element[], prefix: TailwindPrefix) {
@@ -50,21 +50,43 @@ export function templateElements(document: Document): Element[] {
   return elements;
 }
 
-export function addClasses(element: Element, classes: string) {
-  const tokens = new Set((element.attribs.class ?? '').split(/\s+/));
-  for (const token of classes.split(/\s+/)) {
-    if (token) tokens.add(utility(element, token));
+// A token inside a conditional string, or joined to an interpolation,
+// is not guaranteed to be present at runtime.
+function staticClasses(value: string) {
+  let cursor = 0;
+  let literal = '';
+  for (let start = value.indexOf('{{'); start >= 0; start = value.indexOf('{{', cursor)) {
+    const end = expressionEnd(value, start + 2, '}}');
+    if (!end) return [];
+    literal += value.slice(cursor, start) + '{{}}';
+    cursor = end;
   }
-  tokens.delete('');
-  element.attribs.class = [...tokens].join(' ');
+  return (literal + value.slice(cursor)).split(/\s+/).filter(token => token && !token.includes('{{'));
 }
 
-export function parentClasses(element: Element): string[] {
+export function addClasses(element: Element, classes: string) {
+  const original = element.attribs.class ?? '';
+  const existing = new Set(staticClasses(original));
+  const added = new Set<string>();
+  for (const token of classes.split(/\s+/)) {
+    if (!token) continue;
+    const name = utility(element, token);
+    if (!existing.has(name)) added.add(name);
+  }
+  if (added.size) element.attribs.class = [original, ...added].filter(Boolean).join(' ');
+}
+
+export function renderedParent(element: Element): Element | undefined {
   let parent = element.parent;
   // ng-container does not create an element in the rendered DOM.
   while (parent && isTag(parent) && parent.name === 'ng-container') parent = parent.parent;
-  if (!parent || !isTag(parent)) return [];
-  return (parent.attribs.class ?? '').split(/\s+/).map(token => layoutUtility(parent, token));
+  return parent && isTag(parent) ? parent : undefined;
+}
+
+export function parentClasses(element: Element): string[] {
+  const parent = renderedParent(element);
+  if (!parent) return [];
+  return staticClasses(parent.attribs.class ?? '').map(token => layoutUtility(parent, token));
 }
 
 // Normalize simple display, order and layout tokens for dependency checks.
