@@ -1,5 +1,15 @@
 import { createInterface } from 'node:readline/promises';
+import { styleText } from 'node:util';
 import { migrate, MigrationOptions } from '../migrator/migrator';
+
+export function terminalText(
+  format: Parameters<typeof styleText>[0],
+  text: string,
+  stream: NodeJS.WriteStream = process.stdout,
+) {
+  if (!stream.isTTY || process.env.CI || process.env.NO_COLOR) return text;
+  return styleText(format, text, { stream });
+}
 
 async function askForTarget() {
   const prompt = createInterface({ input: process.stdin, output: process.stderr });
@@ -23,13 +33,12 @@ export async function handleArguments(options: MigrationOptions & { input?: stri
     return;
   }
   const { dryRun, changes, templates, warnings, install, skipped } = report;
+  const heading = terminalText(dryRun ? 'cyan' : 'green', dryRun ? 'Dry run:' : 'Migration:');
   console.log(
-    `${dryRun ? 'Dry run' : 'Migration'}: ${templates} templates scanned, ${changes.length} files ${
-      dryRun ? 'would change' : 'changed'
-    }.`,
+    `${heading} ${templates} templates scanned, ${changes.length} files ${dryRun ? 'would change' : 'changed'}.`,
   );
-  for (const file of changes) console.log(`  ${file}`);
-  if (options.debug) for (const file of skipped) console.log(`Skipped: ${file}`);
-  if (install) console.log(`${dryRun ? 'Would run' : 'Ran'}: ${install}`);
-  for (const warning of warnings) console.warn(`Review: ${warning}`);
+  for (const file of changes) console.log(`  ${terminalText('bold', file)}`);
+  if (options.debug) for (const file of skipped) console.log(`${terminalText('dim', 'Skipped:')} ${file}`);
+  if (install) console.log(`${dryRun ? 'Would run' : 'Ran'}: ${terminalText('bold', install)}`);
+  for (const warning of warnings) console.warn(`${terminalText('yellow', 'Review:', process.stderr)} ${warning}`);
 }

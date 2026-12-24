@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { Command, Option } from 'commander';
-import { handleArguments } from './cli/cli';
+import { handleArguments, terminalText } from './cli/cli';
 
 const program = new Command()
   .name('fltt')
@@ -20,6 +20,6 @@ const program = new Command()
 program.parseAsync().catch(error => {
   const message = error instanceof Error ? error.message : String(error);
   if (program.opts().json) console.log(JSON.stringify({ error: message }));
-  else console.error(`Error: ${message}`);
+  else console.error(`${terminalText('red', 'Error:', process.stderr)} ${message}`);
   process.exitCode = 1;
 });

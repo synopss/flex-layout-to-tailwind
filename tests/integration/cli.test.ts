@@ -36,6 +36,45 @@ function project(t: TestContext, files: Record<string, string>) {
   };
 }
 
+test('styles interactive reports per stream and keeps JSON, CI and redirected output plain', t => {
+  const { cwd } = project(t, { 'card.html': '<div fxLayout="row"></div><span [fxFlex]="size"></span>' });
+  // Simulate each terminal independently while capturing both streams in pipes.
+  function run(file: string, stdoutTTY: boolean, stderrTTY: boolean, env: NodeJS.ProcessEnv = {}, ...flags: string[]) {
+    const setup = `process.stdout.isTTY = ${stdoutTTY}; process.stderr.isTTY = ${stderrTTY}; require(process.argv[1])`;
+    const result = spawnSync(process.execPath, ['-e', setup, cli, '--input', file, '--dry-run', ...flags], {
+      cwd,
+      encoding: 'utf8',
+      env: {
+        ...process.env,
+        CI: undefined,
+        NO_COLOR: undefined,
+        FORCE_COLOR: '1',
+        NODE_DISABLE_COLORS: undefined,
+        ...env,
+      },
+    });
+    expect(result.status, result.stderr).toBe(file === 'card.html' ? 0 : 1);
+    return result;
+  }
+
+  const report = run('card.html', true, false);
+  expect(report.stdout).toContain('\x1b[36mDry run:');
+  expect(report.stdout).toContain('\x1b[1mcard.html');
+  expect(report.stderr).toMatch(/^Review: card.html/);
+  const redirected = run('card.html', false, true);
+  expect(redirected.stdout).not.toContain('\x1b');
+  expect(redirected.stderr).toContain('\x1b[33mReview:');
+  expect(run('missing', true, true).stderr).toContain('\x1b[31mError:');
+  for (const env of [{ CI: 'true' }, { NO_COLOR: '1', FORCE_COLOR: undefined }]) {
+    const plain = run('card.html', true, true, env);
+    expect(plain.stdout + plain.stderr).not.toContain('\x1b');
+  }
+  const json = run('card.html', true, true, {}, '--json');
+  expect(JSON.parse(json.stdout).changes).toEqual(['card.html']);
+  expect(json.stderr).toBe('');
+  expect(JSON.parse(run('missing', true, true, {}, '--json').stdout).error).toMatch(/^.*does not exist/);
+});
+
 test('migrates responsive templates in one pass, preserves bindings and respects ignored files', t => {
   const ignored = '<p fxLayout="row">untouched</p>';
   const { read, migrate } = project(t, {
