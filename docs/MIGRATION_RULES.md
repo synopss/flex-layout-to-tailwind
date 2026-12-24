@@ -4,6 +4,8 @@ FLTT converts literal directives in external templates. It edits individual attr
 
 Check the report for remaining directives. FLTT leaves bindings such as `[fxLayout]` and open-ended `[fxFlex]`, interpolated values such as `fxFlex="{{ size }}"`, unknown breakpoints and unsupported CSS expressions for manual migration. Warnings name attributes without printing their values. If a changed opening tag contains duplicate attributes, FLTT leaves the template unchanged and reports the ambiguity.
 
+Keep responsive aliases together when Angular still controls a property. For example, FLTT keeps both inputs in `<div [fxLayout]="mode" fxLayout.xs="column">`. Replacing just the phone override would let Angular's inline direction win. A separate input such as `fxFlexOrder` can still migrate unless it conflicts with a style or a binding that replaces the entire class attribute.
+
 ## Examples
 
 The table gives representative class tokens. Existing classes, parent direction and related directives can affect the complete output.
@@ -94,7 +96,7 @@ Angular visibility directives notify a retained gap when children appear or disa
 </section>
 ```
 
-Check existing spacing rules before migrating. For example, a row with `class="gap-8"` and `fxLayoutGap="8px"` can have a 32px native gap plus an 8px margin. FLTT preserves those inputs because two Tailwind gap utilities would compete.
+Check existing spacing rules before migrating. Angular can override margins on children or, in grid mode, padding on children and margins on the container. FLTT checks those styles and utilities before removing the directive. It also checks for competing margins before converting an offset. For example, a row with `class="gap-8"` and `fxLayoutGap="8px"` can have a 32px native gap plus an 8px margin. FLTT preserves those inputs because two Tailwind gap utilities would compete.
 
 Check the rendered layout on both sides of breakpoint boundaries, especially when overriding direction, spacing or visibility. A second migration should leave the template byte-for-byte unchanged.
 
@@ -102,8 +104,8 @@ Check the rendered layout on both sides of breakpoint boundaries, especially whe
 
 Standard project setup reads a static `prefix` from the exported Tailwind 3 config object or a Tailwind 4 `prefix(...)` declaration on a theme or theme-bearing import. Existing class names are left alone. With `tw-` in v3, `xs:flex-col` becomes `xs:tw-flex-col`. With `prefix(tw)` in v4, it becomes `tw:xs:flex-col`. This also applies to the utility names in generated Angular bindings.
 
-The manifest must select one supported Tailwind major. In either version a stylesheet’s `@config` must point to the selected root config. FLTT checks nested declarations too, because Tailwind 3 can select a config inside a layer. Put the prefix directly in the exported object. An unresolved assignment like `module.exports[key] = value` can overwrite it and stops setup.
+The manifest must select one supported Tailwind major. In either version a stylesheet’s `@config` must point to the selected root config. FLTT checks nested declarations too, because Tailwind 3 can select a config inside a layer. Place the Tailwind 3 `@tailwind utilities` directive at the top level so every template can use its selectors. Put the prefix directly in the exported object. An unresolved assignment like `module.exports[key] = value` can overwrite it and stops setup. Multiple exports and mutations such as `Object.assign(module.exports, options)` also require manual review.
 
-In Tailwind 4, load the active theme before a theme reference. A reference-only import supplies no utilities, and a theme reference loaded first can leave spacing variables undefined. For example, place `@import "tailwindcss";` before `@reference "tailwindcss";`. Generated content paths cover `.htm` and `.html` in any letter case along with `.ts`.
+In Tailwind 4, load the active theme before a theme reference. Import the theme and utilities globally, either at the top level or inside a layer. Imports restricted to a selector, media query or feature condition cannot supply styles everywhere. FLTT checks prefixes in nested theme declarations too. A reference-only import supplies no utilities, and a theme reference loaded first can leave spacing variables undefined. For example, place `@import "tailwindcss";` before `@reference "tailwindcss";`. Generated content paths cover `.htm` and `.html` in any letter case along with `.ts`.
 
 The CLI does not execute config code or follow imports to infer a prefix. Resolve ambiguous declarations and incompatible Tailwind versions before applying changes. A template-only migration skips project inspection and uses unprefixed utilities.

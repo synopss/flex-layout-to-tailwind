@@ -1,12 +1,13 @@
 import { transformTemplate } from './transform';
 
 describe('responsive directives', () => {
-  it('finds a responsive-only element and leaves bindings and unsupported variants alone', () => {
+  it('keeps responsive aliases with bindings and unsupported variants', () => {
     const input =
       '<main><div fxLayout.lt-md="column" [fxLayout]="mode" fxLayout.custom="row"></div>' +
       '<span [fxFlex]="size" fxFill.md fxLayout.xs.extra="row"></span></main>';
     const result = transformTemplate(input);
-    expect(result.html).toBe(input.replace('fxLayout.lt-md="column"', 'class="lt-md:flex lt-md:flex-col"'));
+    expect(result.html).toBe(input);
+    expect(result.warnings).toContain('Manual migration required for fxLayout.lt-md');
     expect(transformTemplate(result.html)).toEqual(result);
   });
 
@@ -31,12 +32,12 @@ describe('responsive directives', () => {
     );
   });
 
-  it('keeps unsupported responsive factors and removes only converted visibility attributes', () => {
+  it('keeps unsupported responsive factors and visibility inputs with their aliases', () => {
     const { html } = transformTemplate(
       '<div fxFlex.md="50" fxGrow.md="2" fxFlex="100" fxGrow="1" fxHide="condition" fxHide.sm fxShow.lg="false"></div>',
     );
     expect(html).toBe(
-      '<div fxFlex.md="50" fxGrow.md="2" fxFlex="100" fxGrow="1" fxHide="condition" class="sm:hidden lg:hidden"></div>',
+      '<div fxFlex.md="50" fxGrow.md="2" fxFlex="100" fxGrow="1" fxHide="condition" fxHide.sm fxShow.lg="false"></div>',
     );
   });
 });

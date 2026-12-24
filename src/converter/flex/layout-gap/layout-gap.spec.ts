@@ -188,6 +188,53 @@ describe('inline styles competing with gap utilities', () => {
   });
 });
 
+describe('spacing utilities masked by Angular inline styles', () => {
+  it.each([
+    [undefined, 'class="mr-8"'],
+    [undefined, 'class="xs:-mx-4"'],
+    [undefined, 'class="[margin-inline-end:32px]"'],
+    [undefined, 'class="m&#45;4"'],
+    [undefined, 'class="card {{ classes }}"'],
+    [undefined, '[class.mr-8]="wide"'],
+    [undefined, 'class.mr-8="{{wide}}"'],
+    [undefined, '[ngClass]="classes"'],
+    [{ major: 3, prefix: 'tw-' }, 'class="xs:-tw-mr-8"'],
+    [{ major: 3, prefix: 'tw-' }, 'ngNonBindable class="tw-mr-8"'],
+    [{ major: 4, prefix: 'tw' }, 'class="tw:md:me-4!"'],
+  ] as const)('keeps margins for prefix %j and %s', (prefix, attribute) => {
+    for (const attrs of ['fxLayoutGap="8px" fxLayout="row"', 'fxLayout="row" fxLayoutGap.xs="8px"']) {
+      const html = `<section ${attrs}><ng-container><i ${attribute}>A</i></ng-container><b>B</b></section>`;
+      const result = transformTemplate(html, prefix);
+      expect(result.html).toBe(html);
+      expect(result.warnings).toContainEqual(expect.stringContaining('fxLayoutGap'));
+      expect(transformTemplate(result.html, prefix)).toEqual(result);
+    }
+  });
+
+  it.each([
+    ['class="ml-8"', ''],
+    ['[class.mt-4]="active"', ''],
+    ['', 'class="pl-8"'],
+    ['', 'class="xs:[padding-top:4px]"'],
+    ['', 'data-bind-class.px-2="wide"'],
+  ])('keeps grid spacing with %s on the host and %s on a child', (host, child) => {
+    const html = `<div ${host} fxLayoutGap="8px grid"><i ${child}></i><i></i></div>`;
+    const result = transformTemplate(html);
+    expect(result.html).toBe(html);
+    expect(result.warnings).toContain('Manual migration required for fxLayoutGap');
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it.each(['class="px-8"', '[class.active]="wide"', `[ngClass]="'highlight'"`, `[class]="'px-8'"`])(
+    'allows independent child utilities in %s',
+    attribute => {
+      const result = transformTemplate(`<div fxLayout="row" fxLayoutGap="8px"><i ${attribute}></i><i></i></div>`);
+      expect(result.html).toContain('gap-2');
+      expect(result.warnings).toEqual([]);
+    },
+  );
+});
+
 describe('existing native gap utilities', () => {
   it.each([
     [undefined, 'class="gap-8"'],

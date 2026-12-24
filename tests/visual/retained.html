@@ -19,3 +19,6 @@
 </section>
 <section id="combined" class="gap-8" fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></section>
 <section id="independent" fxLayout="column"><i>A</i><b>B</b></section>
+<section id="mixed-alias" [fxLayout]="'row'" fxLayout.xs="column"><i>A</i><b>B</b></section>
+<section id="margin" fxLayout="row" fxLayoutGap="8px"><i class="mr-8">A</i><b>B</b></section>
+<section fxLayout="row"><i id="replace-order" [className]="label" fxFlexOrder="3">A</i><b>B</b></section>

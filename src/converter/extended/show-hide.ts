@@ -45,6 +45,7 @@ export function originalDisplay(element: Element): string | undefined {
 export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', visibility = false) {
   const attrs = element.attribs;
   const grid = family === 'grid';
+  const align = !grid && Object.keys(attrs).some(key => /^fxLayoutAlign(?:\.|$)/.test(key));
   const base = validateFxLayoutValue((attrs.fxLayout ?? '').trim().replace(/\s+/g, ' '));
   const expected = new Set<string>();
   if (!grid && ('fxLayout' in attrs || 'fxLayoutAlign' in attrs)) {
@@ -62,10 +63,12 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
 
   function conflict(token: string, bound: boolean) {
     if (/\[display:/i.test(token)) return true;
+    if (align && /\[(?:justify-content|align-(?:items|content)|place-(?:items|content)):/i.test(token)) return true;
     if (grid ? /\[(?:grid[\w-]*|(?:row-|column-)?gap):/i.test(token) : /\[flex-(?:direction|flow|wrap):/i.test(token))
       return true;
     const normalized = layoutUtility(element, token);
     const name = normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, '');
+    if (align && /^(?:justify-(?!items-|self-)|items-|content-|place-(?:items|content)-)/.test(name)) return true;
     if (displayUtility.test(name)) {
       // Static visibility already restores a known display with !important.
       if (visibility && !bound) return false;
@@ -87,6 +90,8 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
     if (input === 'style') {
       const style = normalizedStyle(value);
       if (style.includes('{{') || (!visibility && /(?:^|;)\s*display\s*:/i.test(style))) return true;
+      if (align && /(?:^|;)\s*(?:justify-content|align-(?:items|content)|place-(?:items|content))\s*:/i.test(style))
+        return true;
       return grid
         ? /(?:^|;)\s*(?:grid[\w-]*|(?:row-|column-)?gap)\s*:/i.test(style)
         : /(?:^|;)\s*flex-(?:direction|wrap|flow)\s*:/i.test(style);
@@ -95,6 +100,8 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
     if (input === name && !value.includes('{{')) return false;
     if (name.startsWith('class.')) return conflict(name.slice(6), true);
     if (/^(?:className|(?:attr\.)?(?:hidden|class|style)|style\.display)$/.test(name)) return true;
+    if (align && /^style\.(?:justify-?content|align-?(?:items|content)|place-?(?:items|content))$/i.test(name))
+      return true;
     return grid
       ? /^style\.(?:grid|gap|(?:row|column)-?gap)/i.test(name)
       : /^style\.flex-?(?:direction|wrap|flow)$/i.test(name);

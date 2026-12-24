@@ -118,7 +118,7 @@ function sizingUtility(element: Element, token: string) {
 }
 
 function sizingClasses(element: Element) {
-  return (element.attribs.class ?? '')
+  return decodedValue(element.attribs.class ?? '')
     .split(/\s+/)
     .map(token => sizingUtility(element, token))
     .filter(Boolean);

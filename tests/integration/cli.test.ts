@@ -232,6 +232,8 @@ test.for([
     extension: 'cjs',
   },
   { major: 4, styles: '@import "tailwindcss";\n@theme prefix(tw) {}', config: '', extension: 'cjs' },
+  { major: 4, styles: '@import "tailwindcss";\n@layer theme { @theme prefix(tw) {} }', config: '', extension: 'cjs' },
+  { major: 4, styles: '@layer base { @import "tailwindcss" prefix(tw); }', config: '', extension: 'cjs' },
 ])('uses a static Tailwind $major prefix without evaluating config', ({ major, styles, config, extension }, t) => {
   const file = 'tailwind.config.' + extension;
   const html =
@@ -289,6 +291,7 @@ test('ignores plugin options, strings and comments when detecting a project pref
     'tailwind.config.js': `const options = { prefix: 'other-' };
       const more = ['src/**/*.ts'];
       options[key] = 'ignored';
+      Object.assign(options, {prefix: 'ignored-'});
       module.exports = {
         content: ['https://example.test', './src/**/*', ...more],
         plugins: [plugin({prefix: 'btn-'}, ...settings)],
@@ -329,6 +332,14 @@ test.for([
   { major: 3, styles: '', config: "const config = {}; config[keys[0]] = 'tw-'; export default config;" },
   { major: 3, styles: '', config: "const config = {}; module.exports = config; config[key] ??= 'tw-';" },
   { major: 3, styles: '', config: "module.exports = { prefix: 'tw-', prefix: 'other-' };" },
+  { major: 4, styles: '@import "tailwindcss" prefix(tw); @layer theme { @theme prefix(ui) {} }', config: '' },
+  { major: 3, styles: '', config: "module.exports = {}; module.exports = {prefix:'tw-'};" },
+  { major: 3, styles: '', config: "module.exports = {}; Object.assign(module.exports, {prefix:'tw-'});" },
+  {
+    major: 3,
+    styles: '',
+    config: "const cfg = {}; Object.defineProperty(cfg, 'prefix', {value:'tw-'}); export default cfg;",
+  },
 ])('rejects an unsafe or conflicting Tailwind $major prefix before writing', ({ major, styles, config }, t) => {
   const files = {
     'package.json': JSON.stringify({ dependencies: { tailwindcss: `^${major}.0.0` } }),
@@ -348,6 +359,9 @@ test.for([
 });
 
 test.for([
+  ['@media print { @import "tailwindcss"; }', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss" print;', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss" supports(display:grid);', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss/theme.css" layer(theme);', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss" reference;', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss" reference;\n@import "tailwindcss";', 'Unsupported Tailwind import order'],
@@ -372,19 +386,24 @@ test.for([
 });
 
 test.for([
-  '@config "../custom.cjs";',
-  '@layer base { @config "../custom.cjs"; }',
-  '@config "../tailwind.config.js"; @layer base { @config "../tailwind.config.js"; }',
-])('rejects conflicting Tailwind 3 config directives before writing %s', (directives, t) => {
+  ['@config "../custom.cjs";', 'Unsupported @config'],
+  ['@layer base { @config "../custom.cjs"; }', 'Unsupported @config'],
+  ['@config "../tailwind.config.js"; @layer base { @config "../tailwind.config.js"; }', 'Unsupported @config'],
+  ['@media print { @tailwind utilities; }', 'Unsupported @tailwind utilities'],
+  ['.admin { @tailwind utilities; }', 'Unsupported @tailwind utilities'],
+])('rejects unsafe Tailwind 3 directives before writing %s', ([directives, error], t) => {
   const files = {
     'package.json': '{"dependencies":{"tailwindcss":"3.4.17","@angular/flex-layout":"15"}}',
     'src/card.html': '<div fxLayout="row"></div>',
-    'src/styles.css': directives + ' @tailwind base; @tailwind components; @tailwind utilities;',
+    'src/styles.css':
+      directives +
+      ' @tailwind base; @tailwind components;' +
+      (directives.includes('@tailwind utilities') ? '' : ' @tailwind utilities;'),
     'custom.cjs': "module.exports = { prefix: 'tw-', content: ['./src/**/*.html'] };",
   };
   const { exists, read, migrate } = project(t, files);
   for (const flags of [['--dry-run'], []]) {
-    expect(JSON.parse(migrate('.', 1, '--json', ...flags)).error).toContain('Unsupported @config');
+    expect(JSON.parse(migrate('.', 1, '--json', ...flags)).error).toContain(error);
   }
   for (const [file, text] of Object.entries(files)) expect(read(file)).toBe(text);
   expect(exists('tailwind.config.js')).toBe(false);

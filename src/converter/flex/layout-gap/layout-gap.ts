@@ -13,27 +13,43 @@ const trailingMargin: Record<string, string> = {
   'flex-col-reverse': 'mt',
 };
 
-const gapClass = /(?:^|:)!?(?:gap-\S+|\[(?:grid-)?(?:row-|column-)?gap:)/;
+const spacingClass = {
+  gap: /(?:^|:)!?(?:gap-\S+|\[(?:grid-)?(?:row-|column-)?gap:)/,
+  margin: /(?:^|:)!?(?:-?m[xytrblse]?-\S+|\[margin(?:-[\w-]+)?:)/,
+  padding: /(?:^|:)!?(?:p[xytrblse]?-\S+|\[padding(?:-[\w-]+)?:)/,
+};
 const orderOrVisibilityClass = /(?:^|:)!?(?:hidden!?$|-?order-\S+|\[(?:display|order):)/;
 
 function classConflict(parent: Element, name: string, value: string, pattern: RegExp) {
   const binding = /^(?:\[|bind-)class\.(.+?)\]?$/.exec(name);
-  if (name !== 'class' && !binding) return /^(?:\[|bind-)?(?:attr\.class|ngClass|className|class)\]?$/.test(name);
+  if (name !== 'class' && !binding) {
+    if (!/^(?:\[|bind-)?(?:attr\.class|ngClass|className|class)\]?$/.test(name)) return false;
+    // A literal class list is inspectable. A runtime list may introduce spacing.
+    if (/(?:attr\.class|className)/.test(name)) return true;
+    if (!/^\s*(?:'[^']*'|"[^"]*")\s*$/.test(decodedValue(value))) return true;
+  }
+  if (name === 'class' && /(?:^|\s)\{\{[^'"`{}]+\}\}(?:\s|$)/.test(value)) return true;
   // Inspect quoted alternatives inside interpolations as well as static tokens.
   const tokens = binding ? [binding[1]] : decodedValue(value).split(/[\s'"`]+/);
   return tokens.some(token => {
     // The parent carries the prefix even for a skipped ngNonBindable child.
     // Tailwind 3 emits arbitrary properties without a configured prefix.
     const normalized = layoutUtility(parent, token) || (utility(parent, token) === token ? token : '');
+    // A matching static grid padding is already covered by the parent selector.
+    if (pattern === spacingClass.padding && name === 'class' && /^p[rb]-/.test(normalized)) {
+      const base = parent.attribs.fxLayoutGap?.trim().split(/\s+/);
+      if (base?.[1] === 'grid' && normalized.slice(3) === toTailwindValue(base[0])) return false;
+    }
     return pattern.test(normalized);
   });
 }
 
-function hasSpacingConflict(element: Element, property: 'margin' | 'padding' | 'gap') {
+export function hasSpacingConflict(element: Element, property: keyof typeof spacingClass, host = element) {
   return Object.entries(element.attribs).some(([key, value]) => {
     const input = angularInput(key, value);
-    // A native gap adds to Angular's margins. Two gap utilities would compete.
-    if (property === 'gap' && classConflict(element, input, value, gapClass)) return true;
+    // Angular's inline margins and grid padding can mask existing utilities.
+    // Once removed, these utilities can compete with or add to the new spacing.
+    if (classConflict(host, input, value, spacingClass[property])) return true;
     if (input === 'style') {
       if (value.includes('{{')) return true;
       return normalizedStyle(value)
@@ -61,7 +77,7 @@ function childSpacing(element: Element, property: 'margin' | 'padding') {
     if (!child || !isTag(child)) continue;
     if (child.name === 'ng-container' || child.name === 'ng-template') {
       for (const item of child.children) pending.push(item);
-    } else if (hasSpacingConflict(child, property)) return true;
+    } else if (hasSpacingConflict(child, property, element)) return true;
   }
   return false;
 }

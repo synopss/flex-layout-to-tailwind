@@ -27,6 +27,11 @@ function checkPrefixWrites(config: string, source: string, identifier?: string) 
   for (const [, alias, target] of source.matchAll(references)) {
     if (aliases.has(target.replace(/\s+/g, ''))) aliases.add(alias);
   }
+  const mutations =
+    /\b(?:Object\s*\.\s*(?:assign|definePropert(?:y|ies))|Reflect\s*\.\s*set)\s*\(\s*(module\s*\.\s*exports|[\w$]+)\s*,/g;
+  for (const [, target] of source.matchAll(mutations)) {
+    if (aliases.has(target.replace(/\s+/g, ''))) rejectPrefix(config, 'A mutation may override the exported prefix.');
+  }
   for (const match of source.matchAll(/(?<![\w$])(module\s*\.\s*exports|[\w$]+)\s*\[/g)) {
     if (!aliases.has(match[1].replace(/\s+/g, ''))) continue;
     const start = match.index + match[0].length;
@@ -56,7 +61,9 @@ function configPrefix(config: string, contents: string) {
     },
   );
   // Plugin options and theme maps can have unrelated keys named prefix.
-  const exported = /(?:\bmodule\s*\.\s*exports\s*=|\bexport\s+default)\s*/.exec(source);
+  const exportsPattern = /(?:\bmodule\s*\.\s*exports\s*=(?!=)|\bexport\s+default\b)\s*/g;
+  const exported = exportsPattern.exec(source);
+  if (exported && exportsPattern.test(source)) rejectPrefix(config, 'Multiple config exports.');
   const target = exported && source.slice(exported.index + exported[0].length);
   const identifier = target ? /^([\w$]+)[ \t]*(?:;|[\r\n]|$)/.exec(target)?.[1] : undefined;
   checkPrefixWrites(config, source, identifier);

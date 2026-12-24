@@ -278,6 +278,9 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
         lineOffset: b.getBoundingClientRect().top - a.getBoundingClientRect().top,
         comment: gap('comment'),
         combined: gap('combined'),
+        margin: gap('margin'),
+        mixed: style('mixed-alias').flexDirection,
+        order: style('replace-order').order,
         independent: style('independent').flexDirection,
       };
     });
@@ -306,6 +309,9 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
       lineOffset: 0,
       comment: 8,
       combined: 40,
+      margin: 8,
+      mixed: width === 375 ? 'column' : 'row',
+      order: '3',
       independent: 'column',
     };
     for (const page of pages) await expect.poll(() => read(page), { timeout: 5000 }).toEqual(expected);

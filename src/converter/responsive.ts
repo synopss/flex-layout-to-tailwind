@@ -5,12 +5,14 @@ import {
   DirectiveGroup,
   DirectiveGroups,
   FLEX_LAYOUT_ATTRIBUTES,
+  type FlexLayoutAttribute,
   groupDirectives,
 } from '../util/flex-layout';
 import { parentClasses } from '../util/html';
 import { TAILWIND_LAYOUT_VALUES } from '../util/tailwind';
 import { preserveSizing } from './bindings';
 import { isLiteral } from './literals';
+import { preserveStyleConflicts } from './style-conflicts';
 
 export type ParentLayout = { direction?: string; wrap?: boolean };
 export type ParentLayouts = Map<Breakpoint | undefined, ParentLayout>;
@@ -30,25 +32,55 @@ function parentLayouts(element: Element) {
   return layouts;
 }
 
-// fxGrow and fxShrink are inputs of fxFlex, and gdInline needs a grid directive.
-// Keep their selectors in the source before expanding or deleting any aliases.
+const sizing = ['fxFlex', 'fxGrow', 'fxShrink'] as const;
+const display = [
+  'fxLayout',
+  'fxLayoutAlign',
+  'fxLayoutGap',
+  'fxShow',
+  'fxHide',
+  'gdColumns',
+  'gdRows',
+  'gdGap',
+] as const;
+
+// A retained Angular input writes inline styles that can override a migrated
+// breakpoint. Keep all aliases of the same input, including related owners
+// that write display or supply the direction for gap spacing.
 function preserveDependencies(element: Element, groups: DirectiveGroups) {
-  const names = Object.entries(element.attribs).map(([name, value]) => angularInput(name, value));
-  const inlineGrid = names.some(name => /^(?:\[|bind-)?gdInline(?:\.|\]|$)/.test(name));
-  const sizing = ['fxFlex', 'fxGrow', 'fxShrink'] as const;
-  const manualFlex =
-    names.some(name => /^(?:\[|bind-)(?:fxFlex|fxGrow|fxShrink)(?:\.|\]|$)/.test(name)) ||
-    (names.some(name => /^(?:fxFlex|fxGrow|fxShrink)(?:\.|$)/.test(name)) && preserveSizing(element)) ||
-    [...groups.values()].some(group => sizing.some(name => group[name] !== undefined && !isLiteral(name, group[name])));
-  for (const [key, group] of groups) {
-    if (manualFlex) for (const name of sizing) delete group[name];
-    if (inlineGrid) {
-      delete group.gdColumns;
-      delete group.gdRows;
-      delete group.gdGap;
-      delete group.fxHide;
-      delete group.fxShow;
+  preserveStyleConflicts(element, groups);
+  const manual = new Set<FlexLayoutAttribute>();
+  for (const [key, value] of Object.entries(element.attribs)) {
+    const input = angularInput(key, value);
+    const plain = input.replace(/^(?:\[|bind-)|\]$/g, '');
+    const [name, alias] = plain.split('.', 2);
+    if (name === 'gdInline') {
+      manual.add('gdColumns');
+      continue;
     }
+    const directive = FLEX_LAYOUT_ATTRIBUTES.find(attribute => attribute === name);
+    if (!directive) continue;
+    const bp = FLEX_LAYOUT_BREAKPOINTS.find(breakpoint => breakpoint === alias);
+    const literal = groups.get(bp)?.[directive];
+    if (input !== flexLayoutAttribute(directive, bp) || literal === undefined || !isLiteral(directive, literal)) {
+      manual.add(directive);
+    }
+  }
+  if (
+    sizing.some(name => manual.has(name)) ||
+    ([...groups.values()].some(group => group.fxFlex !== undefined) && preserveSizing(element))
+  ) {
+    for (const name of sizing) manual.add(name);
+  }
+  if (display.some(name => manual.has(name))) {
+    for (const name of display) manual.add(name);
+  }
+  if (manual.has('fxFill') || manual.has('fxFlexFill')) {
+    manual.add('fxFill');
+    manual.add('fxFlexFill');
+  }
+  for (const [key, group] of groups) {
+    for (const name of manual) delete group[name];
     if (!Object.keys(group).length) groups.delete(key);
   }
 }
