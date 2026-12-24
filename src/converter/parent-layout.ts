@@ -1,10 +1,15 @@
 import { type Element, isTag, isText } from 'domhandler';
 import { displayUtility } from './extended/show-hide';
 import { angularInput } from '../util/flex-layout';
-import { addClasses, layoutUtility, renderedParent } from '../util/html';
+import { SCREEN_ALIASES } from '../util/breakpoint';
+import { addClasses, decodedValue, layoutUtility, normalizedStyle, renderedParent } from '../util/html';
 
 const owner = /^(?:\[|bind-)?fxFlex(?:Offset)?(?:\.([\w-]+))?\]?$/;
 const layout = /^(?:\[|bind-)?fxLayout(?:Align)?(?:\.|\]|$)/;
+
+const gap = /^(?:\[|bind-)?fxLayoutGap(?:\.|\]|$)/;
+const outlet = /^(?:\*|\[|bind-)?(?:ngTemplateOutlet|ngIfElse|ngIfThen)\]?$/;
+const gapChild = /^(?:\[|bind-)?fx(?:Hide|Show|FlexOrder)(?:\.|\]|$)/;
 
 function inputs(attrs: Element['attribs']) {
   return Object.entries(attrs).map(([name, value]) => angularInput(name, value));
@@ -19,27 +24,39 @@ function displayMode(parent: Element, attrs: Element['attribs'], names: string[]
     parent.name === 'ng-template' ||
     (!explicit && names.some(name => /^(?:\[|bind-)?fx(?:Hide|Show)/.test(name))) ||
     names.some(name =>
-      /^(?:\[|bind-)?(?:gd[A-Z]|hidden|ngClass|ngStyle)|^(?:\[|bind-)(?:attr\.)?(?:class|style)(?:\.|\]|$)/.test(name),
+      /^(?:\[|bind-)?(?:gd[A-Z]|hidden|ngClass|ngStyle)|^(?:\[|bind-)(?:attr\.)?(?:class|className|style)(?:\.|\]|$)/.test(
+        name,
+      ),
     )
   )
     return 'manual';
-  const { style = '', class: classes = '' } = attrs;
+  const classes = decodedValue(attrs.class ?? '');
+  const style = normalizedStyle(attrs.style ?? '');
   if (
     classes.includes('{{') ||
     style.includes('{{') ||
     /(?:^|;)\s*(?:display|flex-flow|flex-direction|flex-wrap)\s*:/i.test(style)
   )
     return 'manual';
+  const directions = new Set<string>();
+  const wraps = new Set<string>();
   let display = explicit ? 'explicit' : 'implicit';
   for (const token of classes.split(/\s+/)) {
     const name = layoutUtility(parent, token);
+    // parentLayouts can resolve a single static direction and wrap mode.
+    // Unknown or competing CSS can otherwise put the child's cap on the wrong axis.
+    if (/\[flex-(?:direction|flow|wrap):/.test(token)) return 'manual';
+    if (/(?:^|:)!?flex-(?:row|col)(?:-reverse)?!?$/.test(name)) directions.add(name);
+    if (/(?:^|:)!?flex-(?:wrap|wrap-reverse|nowrap)!?$/.test(name)) wraps.add(name);
     if (name === 'flex' || name === 'inline-flex') display = 'explicit';
     else if (
-      name.includes('[display:') ||
+      token.includes('[display:') ||
       displayUtility.test(name.slice(name.lastIndexOf(':') + 1).replace(/^!|!$/g, ''))
     )
       return 'manual';
   }
+  if (directions.size > 1 || wraps.size > 1 || [...directions, ...wraps].some(token => /[:!]/.test(token)))
+    return 'manual';
   return display;
 }
 
@@ -47,7 +64,7 @@ type Dependency = { item: Element; key: string; breakpoint?: string };
 
 function conditional(item: Element, parent: Element, checked: Set<Element>) {
   for (let node = item; node !== parent; ) {
-    if (Object.keys(node.attribs).some(name => name.startsWith('*'))) return true;
+    if (node.name === 'ng-template' || Object.keys(node.attribs).some(name => name.startsWith('*'))) return true;
     if (!node.parent || !isTag(node.parent)) break;
     node = node.parent;
     if (checked.has(node)) continue;
@@ -62,13 +79,29 @@ function conditional(item: Element, parent: Element, checked: Set<Element>) {
 // FlexDirective can otherwise freeze a responsive CSS direction inline.
 export function reconcileParents(elements: Element[], originals: Element['attribs'][]) {
   const children = new Map<Element, Dependency[]>();
+  const gapChildren = new Map<Element, Set<Element>>();
   const preserve = new Set<Element>();
   const checked = new Set<Element>();
   for (let index = elements.length - 1; index >= 0; index--) {
     const element = elements[index];
     const attrs = originals[index];
     for (const [key, value] of Object.entries(attrs)) {
-      const match = owner.exec(angularInput(key, value));
+      const name = angularInput(key, value);
+      // An outlet may render a different template at runtime. Keep its host
+      // layout and the top-level dependencies of detached templates intact.
+      if (outlet.test(name) || (name === '*ngIf' && /\b(?:then|else)\s+/.test(value))) {
+        const host = renderedParent(element);
+        if (host) preserve.add(host);
+      }
+      if (gapChild.test(name)) {
+        const parent = renderedParent(element);
+        if (parent) {
+          const siblings = gapChildren.get(parent) ?? new Set<Element>();
+          siblings.add(element);
+          gapChildren.set(parent, siblings);
+        }
+      }
+      const match = owner.exec(name);
       if (!match) continue;
       const parent = renderedParent(element);
       if (!parent) continue;
@@ -98,17 +131,32 @@ export function reconcileParents(elements: Element[], originals: Element['attrib
       addClasses(element, 'flex');
       continue;
     }
-    const breakpoints = new Set(converted.map(({ breakpoint }) => breakpoint).reverse());
-    for (const breakpoint of breakpoints) {
-      if (!(`fxLayout.${breakpoint}` in attrs)) addClasses(element, `${breakpoint}:flex`);
-    }
+    // A responsive child can leave inline display:flex in place even after
+    // its breakpoint stops matching. A variant alone cannot express this.
+    if (
+      converted.some(({ breakpoint }) =>
+        Object.values(SCREEN_ALIASES).some(
+          (aliases: readonly string[]) =>
+            breakpoint &&
+            aliases.includes(breakpoint) &&
+            !aliases.some(alias => `fxLayout.${alias}` in attrs || `fxLayoutAlign.${alias}` in attrs),
+        ),
+      )
+    )
+      preserve.add(element);
   }
 
-  // Restore only the connected sizing and offset groups. Siblings with
-  // independent directives can still migrate.
+  // Walk top-down so restored layouts also keep their dependent children.
+  // Angular visibility updates notify the parent's gap directive. Removing
+  // only the visibility directive would leave stale margins after a toggle.
   for (const [index, element] of elements.entries()) {
-    if (!preserve.has(element)) continue;
-    element.attribs = originals[index];
-    for (const { item } of children.get(element) ?? []) preserve.add(item);
+    if (preserve.has(element)) {
+      element.attribs = originals[index];
+      for (const { item } of children.get(element) ?? []) preserve.add(item);
+    }
+    const dependents = gapChildren.get(element);
+    if (dependents && (element.name === 'ng-template' || inputs(element.attribs).some(name => gap.test(name)))) {
+      for (const item of dependents) preserve.add(item);
+    }
   }
 }

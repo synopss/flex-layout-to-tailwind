@@ -122,11 +122,22 @@ describe('fixed gaps in wrapping layouts', () => {
     'fxFlexOrder="1"',
     'class="hidden"',
     `class="{{ visible ? '' : 'hidden' }}"`,
+    `[className]="inline ? 'hidden' : ''"`,
+    'bind-className="classes"',
+    'class.hidden="{{true}}"',
+    'class="[display:none]"',
+    'class="xs:[order:-2]"',
+    'class="&#104;idden"',
+    'style="display/**/:none"',
+    'style="display&#58;none"',
+    'style="/* fallback */ order:-2"',
     '[attr.class]="classes"',
     `[attr.style]="'display:none'"`,
     'data-bind-attr.class="classes"',
   ])('keeps wrapped gaps with %s for review', attr => {
-    const html = `<div fxLayout="row wrap" fxLayoutGap="8px"><i>A</i><i ${attr}>B</i></div>`;
+    const html =
+      '<div style="width:320px" fxLayout="row wrap" fxLayoutGap="8px">' +
+      `<i style="width:156px">A</i><i style="width:156px">B</i><i ${attr}>C</i></div>`;
     const result = transformTemplate(html);
     expect(result.html).toBe(html);
     expect(result.warnings).toContain('Manual migration required for fxLayoutGap');
@@ -137,13 +148,22 @@ describe('fixed gaps in wrapping layouts', () => {
 describe('inline styles competing with gap utilities', () => {
   it.each([
     ['fxLayoutGap="8px" fxLayout="row wrap"', '<i style="margin-right:0">A</i>'],
+    ['fxLayoutGap="8px" fxLayout="row wrap"', '<i style="/* fallback */ margin-right:40px">A</i>'],
+    ['fxLayoutGap="8px" fxLayout="row wrap"', '<i style="margin-right/**/:40px">A</i>'],
+    ['fxLayoutGap="8px" fxLayout="row wrap"', '<i style="margin&#45;right:40px">A</i>'],
     ['fxLayout="column" fxLayoutGap.xs="10%"', '<i [style.marginBottom.px]="size">A</i>'],
     ['fxLayout="row" fxLayoutGap="8px"', '<ng-container><i style="margin:0">A</i></ng-container>'],
     ['fxLayout="row" fxLayoutGap="8px" style="color:red; column-gap:4px"', '<i>A</i>'],
+    ['fxLayout="row" fxLayoutGap="8px" style="/* fallback */ gap:40px"', '<i>A</i>'],
+    ['fxLayout="row" fxLayoutGap="8px" style="column-gap/**/:40px"', '<i>A</i>'],
+    ['fxLayout="row" fxLayoutGap="8px" style="gap&#58;40px"', '<i>A</i>'],
     ['[style.rowGap.px]="size" fxLayoutGap="8px" fxLayout="column"', '<i>A</i>'],
     ['fxLayoutGap="8px grid" style="margin:0"', '<i>A</i>'],
     ['bind-style.margin-bottom="size" fxLayoutGap="8px grid"', '<i>A</i>'],
     ['fxLayoutGap="8px grid"', '<i ngNonBindable style="padding:0">A</i>'],
+    ['fxLayoutGap="8px grid"', '<i ngNonBindable style="/* fallback */ padding-right:40px">A</i>'],
+    ['fxLayoutGap="8px grid"', '<i style="padding-right/**/:40px">A</i>'],
+    ['fxLayoutGap="8px grid"', '<i style="padding-right&#58;40px">A</i>'],
     [
       'fxLayoutGap="8px grid"',
       '<ng-container><ng-container><i style="padding-right:0">A</i></ng-container></ng-container>',
@@ -163,6 +183,49 @@ describe('inline styles competing with gap utilities', () => {
     const result = transformTemplate(`<section style="color:red" fxLayoutGap="8px grid">${children}</section>`);
     expect(result.html).toContain('class="-mr-2 -mb-2 [&>*]:pr-2 [&>*]:pb-2"');
     expect(result.html).toContain(children);
+    expect(result.warnings).toEqual([]);
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+});
+
+describe('existing native gap utilities', () => {
+  it.each([
+    [undefined, 'class="gap-8"'],
+    [undefined, 'class="gap-2"'],
+    [undefined, 'class="sm:!gap-x-4"'],
+    [undefined, 'class="gap-y-[10px]"'],
+    [undefined, 'class="[gap:32px]"'],
+    [undefined, 'class="gap&#45;8"'],
+    [undefined, `class="card {{ wide ? 'gap-8' : '' }}"`],
+    [undefined, '[class.gap-2]="false"'],
+    [undefined, 'class.gap-2="{{none}}"'],
+    [undefined, 'data-bind-class.gap-2="false"'],
+    [undefined, '[class]="classes"'],
+    [undefined, '[ngClass]="classes"'],
+    [{ major: 3, prefix: 'tw-' }, 'class="xs:!tw-gap-8"'],
+    [{ major: 3, prefix: 'tw-' }, 'class="md:[column-gap:4px]"'],
+    [{ major: 3, prefix: 'tw-' }, '[class.tw-gap-2]="false"'],
+    [{ major: 4, prefix: 'tw' }, 'class="tw:sm:gap-4!"'],
+    [{ major: 4, prefix: 'tw' }, 'class="tw:[gap:4px]"'],
+    [{ major: 4, prefix: 'tw' }, '[class.tw:gap-2]="false"'],
+  ] as const)('preserves conflicts with prefix %j and %s', (prefix, attribute) => {
+    const layout = 'fxLayout="row" fxLayoutGap="8px"';
+    for (const attrs of [`${attribute} ${layout}`, `${layout} ${attribute}`]) {
+      const html = `<div ${attrs}><i>A</i><i>B</i></div>`;
+      const result = transformTemplate(html, prefix);
+      expect(result.html).toBe(html);
+      expect(result.warnings).toContain('Manual migration required for fxLayoutGap');
+      expect(transformTemplate(result.html, prefix)).toEqual(result);
+    }
+  });
+
+  it.each([
+    ['fxLayout="row" fxLayoutGap="8px"', `class="{{ wide ? 'px-2' : 'px-4' }}"`, 'gap-2'],
+    ['fxLayout="row" fxLayoutGap="8px"', '[class.active]="active"', 'gap-2'],
+    ['fxLayout="row wrap" fxLayoutGap="8px"', 'class="gap-8"', '[&>*:not(:last-child)]:mr-2'],
+  ])('allows independent classes with %s and %s', (layout, attribute, token) => {
+    const result = transformTemplate(`<div ${layout} ${attribute}><i>A</i><i>B</i></div>`);
+    expect(result.html).toContain(token);
     expect(result.warnings).toEqual([]);
     expect(transformTemplate(result.html)).toEqual(result);
   });
@@ -257,7 +320,9 @@ it.each([
   [3, 'tw-', 'ngNonBindable class="tw-hidden"'],
   [3, 'tw-', 'class="tw-order-2"'],
   [3, 'tw-', '[class.tw-hidden]="hide"'],
+  [3, 'tw-', 'class="[display:none]"'],
   [4, 'tw', '[class.tw:hidden]="hide"'],
+  [4, 'tw', 'class="tw:[order:-1]"'],
 ] as const)('preserves column gaps with prefixed child styles under Tailwind %i', (major, prefix, attributes) => {
   const html = `<div fxLayout="column" fxLayoutGap="10%"><i></i><i ${attributes}></i></div>`;
   const result = transformTemplate(html, { major, prefix });

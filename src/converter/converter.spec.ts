@@ -93,7 +93,9 @@ describe('responsive layout interactions', () => {
   });
 
   it('resolves an offset against the parent direction across overlapping ranges', () => {
-    const result = transformTemplate('<div fxLayout.gt-xs="column"><span fxFlexOffset.lt-lg="8px"></span></div>');
+    const result = transformTemplate(
+      '<div fxLayout="row" fxLayout.gt-xs="column"><span fxFlexOffset.lt-lg="8px"></span></div>',
+    );
     expect(result.html).toContain('<span class="xs:ml-2 sm:mt-2 md:mt-2">');
     expect(transformTemplate(result.html)).toEqual(result);
   });

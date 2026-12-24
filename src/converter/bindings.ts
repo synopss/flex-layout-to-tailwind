@@ -1,7 +1,7 @@
 import { Element } from 'domhandler';
-import { DomUtils, parseDocument } from 'htmlparser2';
 import { angularInput } from '../util/flex-layout';
-import { addBinding, addClasses, layoutUtility, utility } from '../util/html';
+import { addBinding, addClasses, decodedValue, layoutUtility, normalizedStyle, utility } from '../util/html';
+import { hasLayoutConflict } from './extended/show-hide';
 import { isLiteral } from './literals';
 
 type Attributes = Record<string, string>;
@@ -84,14 +84,9 @@ function basisLiteral(expression: string) {
   return isLiteral('fxFlex', basis) ? basis : undefined;
 }
 
-// Decode for comparisons only. Attribute edits still use the original text.
-function decodedValue(raw: string) {
-  return raw.includes('&') ? DomUtils.textContent(parseDocument(raw.replaceAll('<', '&lt;'))) : raw;
-}
-
 function hasSizingStyle({ name, value, bound }: Input) {
   if (name === 'style') {
-    const declarations = decodedValue(value).replace(/\/\*[\s\S]*?\*\//g, ' ');
+    const declarations = normalizedStyle(value);
     return (
       bound ||
       /(?:^|;)\s*(?:box-sizing|flex(?:-grow|-shrink|-basis)?|(?:min|max)-(?:width|height)|--fltt-(?:grow|shrink))\s*:/i.test(
@@ -222,12 +217,8 @@ function grid(element: Element, all: Input[], project: Project) {
   if (!inline || family.length < 2 || new Set(family.map(input => input.name)).size !== family.length) return;
   if (
     inline.value.includes('{{') ||
-    all.some(({ name, value, bound }) => {
-      if (name === 'style') return bound || /(?:^|;)\s*(?:display|grid[\w-]*|(?:row-|column-)?gap)\s*:/i.test(value);
-      return /^(?:fx(?:Hide|Show|Layout)|ngStyle|attr\.style|style\.(?:display|grid|gap|(?:row|column)-?gap))/i.test(
-        name,
-      );
-    })
+    all.some(({ name }) => /^fx(?:Hide|Show|Layout)/.test(name)) ||
+    hasLayoutConflict(element, 'grid')
   )
     return;
   const attrs: Attributes = {};

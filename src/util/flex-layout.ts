@@ -52,6 +52,8 @@ export function groupDirectives(attributes: Record<string, string>) {
 // Angular strips data- for property bindings and interpolated inputs.
 // A plain static data-* attribute still belongs to the HTML element.
 export function angularInput(name: string, value: string): string {
+  // Interpolation also creates property bindings, e.g. class.hidden="{{hide}}".
+  if (/^(?:className$|(?:class|style|attr)\.)/.test(name) && value.includes('{{')) return `[${name}]`;
   if (!/^data-/i.test(name)) return name;
   const input = name.slice(5);
   if (input.startsWith('[') || input.startsWith('bind-')) return input;

@@ -1,0 +1,21 @@
+<section id="toggle-hide" fxLayout="row" fxLayoutGap="8px">
+  <i [fxFlex]="label.length * 10">A</i><ng-container><b [fxHide]="hidden">B</b></ng-container>
+</section>
+<section id="toggle-show" fxLayout="row" fxLayoutGap="8px">
+  <i [fxFlex]="label.length * 10">A</i><b [fxShow]="hidden">B</b>
+</section>
+<section id="template" fxLayout="row" fxLayout.xs="column">
+  <ng-template [ngIf]="inline"><i [fxFlex]="label.length * 10">A</i></ng-template><b fxFlex="50">B</b>
+</section>
+<section id="responsive-parent"><i fxFlex.xs="50">A</i><b>B</b></section>
+<section id="container-display" class="hidden" fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></section>
+<span id="replace-class" fxHide [className]="label">A</span>
+<section id="direction" class="flex-col" fxLayout="row"><i fxFlex="50">A</i><b>B</b></section>
+<section id="trailing" style="width:320px;height:320px" fxLayout="row wrap" fxLayoutGap="8px">
+  <i style="width:156px">A</i><i style="width:156px">B</i><i [className]="inline ? 'hidden' : ''">C</i>
+</section>
+<section id="comment" fxLayout="row wrap" fxLayoutGap="8px">
+  <i style="/* fallback */ margin-right:40px">A</i><i>B</i>
+</section>
+<section id="combined" class="gap-8" fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></section>
+<section id="independent" fxLayout="column"><i>A</i><b>B</b></section>

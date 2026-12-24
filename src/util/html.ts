@@ -1,5 +1,6 @@
 import { type Document, type Element, isTag } from 'domhandler';
-import { parseDocument } from 'htmlparser2';
+import { DomUtils, parseDocument } from 'htmlparser2';
+import { angularInput } from './flex-layout';
 import { expressionEnd } from './expression';
 import { prefixUtility, type TailwindPrefix } from './prefix';
 
@@ -16,6 +17,15 @@ export function utility(element: Element, token: string) {
 export function addBinding(element: Element, name: string, expression: string) {
   const binding = name.replace(/^\[class\.(.+)\]$/, (_, token) => `[class.${utility(element, token)}]`);
   element.attribs[binding] = expression;
+}
+
+// Decode for comparisons only. Attribute edits still use the original text.
+export function decodedValue(raw: string) {
+  return raw.includes('&') ? DomUtils.textContent(parseDocument(raw.replaceAll('<', '&lt;'))) : raw;
+}
+
+export function normalizedStyle(raw: string): string {
+  return decodedValue(raw).replace(/\/\*[\s\S]*?\*\//g, ' ');
 }
 
 export function loadHtml(html: string): Document {
@@ -76,17 +86,29 @@ export function addClasses(element: Element, classes: string) {
   if (added.size) element.attribs.class = [original, ...added].filter(Boolean).join(' ');
 }
 
+// Structural directives insert their view here. A plain template reference
+// can be instantiated elsewhere, so its physical parent is unknown.
+function structuralTemplate(element: Element) {
+  return (
+    element.name === 'ng-template' &&
+    Object.entries(element.attribs).some(([key, value]) =>
+      /^(?:\[|bind-)?ng(?:If|For|ForOf|SwitchCase|SwitchDefault)\]?$/.test(angularInput(key, value)),
+    )
+  );
+}
+
 export function renderedParent(element: Element): Element | undefined {
   let parent = element.parent;
-  // ng-container does not create an element in the rendered DOM.
-  while (parent && isTag(parent) && parent.name === 'ng-container') parent = parent.parent;
+  while (parent && isTag(parent) && (parent.name === 'ng-container' || structuralTemplate(parent))) {
+    parent = parent.parent;
+  }
   return parent && isTag(parent) ? parent : undefined;
 }
 
 export function parentClasses(element: Element): string[] {
   const parent = renderedParent(element);
   if (!parent) return [];
-  return staticClasses(parent.attribs.class ?? '').map(token => layoutUtility(parent, token));
+  return staticClasses(decodedValue(parent.attribs.class ?? '')).map(token => layoutUtility(parent, token));
 }
 
 // Normalize simple display, order and layout tokens for dependency checks.

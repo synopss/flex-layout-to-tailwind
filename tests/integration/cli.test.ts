@@ -288,12 +288,15 @@ test('ignores plugin options, strings and comments when detecting a project pref
     'package.json': '{"dependencies":{"tailwindcss":"^3.4.0"}}',
     'tailwind.config.js': `const options = { prefix: 'other-' };
       const more = ['src/**/*.ts'];
+      options[key] = 'ignored';
       module.exports = {
         content: ['https://example.test', './src/**/*', ...more],
         plugins: [plugin({prefix: 'btn-'}, ...settings)],
         // prefix: 'disabled-',
         prefix: ''
-      };`,
+      };
+      module.exports['plugins'] = [];
+      const read = module.exports[key];`,
     'src/card.html': '<p fxLayout="row"></p>',
   });
   migrate('.', 0, '--skip-install');
@@ -315,6 +318,16 @@ test.for([
   { major: 3, styles: '', config: "module.exports = { prefix: 'tw-', [key]: 'other-' };" },
   { major: 3, styles: '', config: "const shared = { prefix: 'tw-' }; module.exports={ ...shared, theme:{} };" },
   { major: 3, styles: '', config: 'module.exports = {}; module.exports.prefix = getPrefix();' },
+  { major: 3, styles: '', config: "module.exports = {}; module.exports.prefix ||= 'tw-';" },
+  { major: 3, styles: '', config: "module.exports = {}\nconst config = module.exports\nconfig[key] = 'tw-';" },
+  { major: 3, styles: '', config: "const cfg = {}; const alias = cfg; alias[key] = 'tw-'; export default cfg;" },
+  {
+    major: 3,
+    styles: '',
+    config: "const key = 'prefix'; module.exports = { content:['./src/**/*.html'] }; module.exports[key] = 'tw-';",
+  },
+  { major: 3, styles: '', config: "const config = {}; config[keys[0]] = 'tw-'; export default config;" },
+  { major: 3, styles: '', config: "const config = {}; module.exports = config; config[key] ??= 'tw-';" },
   { major: 3, styles: '', config: "module.exports = { prefix: 'tw-', prefix: 'other-' };" },
 ])('rejects an unsafe or conflicting Tailwind $major prefix before writing', ({ major, styles, config }, t) => {
   const files = {
@@ -337,6 +350,9 @@ test.for([
 test.for([
   ['@import "tailwindcss/theme.css" layer(theme);', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss" reference;', 'Incomplete Tailwind setup'],
+  ['@import "tailwindcss" reference;\n@import "tailwindcss";', 'Unsupported Tailwind import order'],
+  ['@reference "tailwindcss";\n@import "tailwindcss";', 'Unsupported Tailwind import order'],
+  ['@reference "tailwindcss/theme.css";\n@import "tailwindcss";', 'Unsupported Tailwind import order'],
   ['@import "tailwindcss/theme.css"; @import "tailwindcss/utilities.css" reference;', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss/utilities.css" layer(utilities);', 'Incomplete Tailwind setup'],
   ['@import "tailwindcss/preflight.css" layer(base);', 'Incomplete Tailwind setup'],
@@ -355,11 +371,15 @@ test.for([
   expect(exists('installs.log')).toBe(false);
 });
 
-test('rejects a Tailwind 3 stylesheet selecting a different config before writing', t => {
+test.for([
+  '@config "../custom.cjs";',
+  '@layer base { @config "../custom.cjs"; }',
+  '@config "../tailwind.config.js"; @layer base { @config "../tailwind.config.js"; }',
+])('rejects conflicting Tailwind 3 config directives before writing %s', (directives, t) => {
   const files = {
     'package.json': '{"dependencies":{"tailwindcss":"3.4.17","@angular/flex-layout":"15"}}',
     'src/card.html': '<div fxLayout="row"></div>',
-    'src/styles.css': '@config "../custom.cjs"; @tailwind base; @tailwind components; @tailwind utilities;',
+    'src/styles.css': directives + ' @tailwind base; @tailwind components; @tailwind utilities;',
     'custom.cjs': "module.exports = { prefix: 'tw-', content: ['./src/**/*.html'] };",
   };
   const { exists, read, migrate } = project(t, files);
@@ -371,15 +391,20 @@ test('rejects a Tailwind 3 stylesheet selecting a different config before writin
   expect(exists('installs.log')).toBe(false);
 });
 
-test('accepts a reference alongside an active Tailwind 4 import', t => {
-  const styles = '@import "tailwindcss" reference;\n@import "tailwindcss";';
+test.for([
+  '@import "tailwindcss";\n@import "tailwindcss" reference;',
+  '@import "tailwindcss";\n@reference "tailwindcss" prefix(tw);',
+  '@import "tailwindcss/utilities.css" reference;\n@import "tailwindcss";',
+])('accepts a reference after an active theme or for utilities only %s', (styles, t) => {
   const { read, migrate } = project(t, {
     'package.json': '{"dependencies":{"tailwindcss":"^4.0.0"}}',
     'src/card.html': '<div fxLayout="row"></div>',
     'src/styles.css': styles,
   });
   migrate('.', 0, '--skip-install');
-  expect(read('src/styles.css')).toBe(styles + '\n@config "../tailwind.config.cjs";\n');
+  const after = read('src/styles.css');
+  expect(after).toContain('@config "../tailwind.config.cjs";');
+  expect(after.replace(/@config "[^"]+";\n+/, '').trimEnd()).toBe(styles);
   expect(read('src/card.html')).toBe('<div class="flex flex-row"></div>');
 });
 

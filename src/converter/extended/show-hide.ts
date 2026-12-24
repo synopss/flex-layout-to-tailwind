@@ -1,7 +1,7 @@
 import type { Element } from 'domhandler';
 import { Breakpoint, classWithBreakpoint, flexLayoutAttribute } from '../../util/breakpoint';
 import { angularInput, type DirectiveGroup, groupDirectives } from '../../util/flex-layout';
-import { addBinding, addClasses, layoutUtility } from '../../util/html';
+import { addBinding, addClasses, decodedValue, layoutUtility, normalizedStyle } from '../../util/html';
 import { validateFxLayoutValue } from '../flex/layout/layout';
 import { isLiteral } from '../literals';
 
@@ -20,9 +20,11 @@ export function originalDisplay(element: Element): string | undefined {
     !Object.entries(element.attribs).some(([key, value]) => visibilityInput.test(angularInput(key, value)))
   )
     return;
-  const declarations = style.split(';').filter(part => /\bdisplay\s*:/i.test(part));
+  const declarations = normalizedStyle(style)
+    .split(';')
+    .filter(part => /^\s*display\s*:/i.test(part));
   let mode;
-  for (const token of classes.split(/\s+/)) {
+  for (const token of decodedValue(classes).split(/\s+/)) {
     if (token.includes('[display:')) return 'manual';
     const normalized = layoutUtility(element, token);
     const name = normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, '');
@@ -37,27 +39,79 @@ export function originalDisplay(element: Element): string | undefined {
   return displayUtility.test(value) ? value : 'manual';
 }
 
+// Existing rules can win the cascade after Flex-Layout's inline styles are
+// removed. Only deduplicate a static utility when it matches the base layout.
+// Angular can remove even a matching utility through an individual binding.
+export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', visibility = false) {
+  const attrs = element.attribs;
+  const grid = family === 'grid';
+  const base = validateFxLayoutValue((attrs.fxLayout ?? '').trim().replace(/\s+/g, ' '));
+  const expected = new Set<string>();
+  if (!grid && ('fxLayout' in attrs || 'fxLayoutAlign' in attrs)) {
+    expected.add(base.flex);
+    expected.add(base.direction);
+    if (base.wrap) expected.add(base.wrap);
+  } else if (grid && ('gdColumns' in attrs || 'gdRows' in attrs || 'gdGap' in attrs)) {
+    const inline = Object.entries(attrs).find(([key, value]) =>
+      /^(?:\[|bind-)?gdInline\]?$/.test(angularInput(key, value)),
+    );
+    if (!inline || (inline[0] === 'gdInline' && !inline[1].includes('{{'))) {
+      expected.add(inline && decodedValue(inline[1]) !== 'false' ? 'inline-grid' : 'grid');
+    }
+  }
+
+  function conflict(token: string, bound: boolean) {
+    if (/\[display:/i.test(token)) return true;
+    if (grid ? /\[(?:grid[\w-]*|(?:row-|column-)?gap):/i.test(token) : /\[flex-(?:direction|flow|wrap):/i.test(token))
+      return true;
+    const normalized = layoutUtility(element, token);
+    const name = normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, '');
+    if (displayUtility.test(name)) {
+      // Static visibility already restores a known display with !important.
+      if (visibility && !bound) return false;
+    } else if (grid) {
+      return /^(?:grid-(?:cols|rows)-|gap-)/.test(name);
+    } else if (!/^flex-(?:(?:row|col|wrap)(?:-reverse)?|nowrap)$/.test(name)) return false;
+    return bound || !expected.has(normalized);
+  }
+
+  return Object.entries(attrs).some(([key, value]) => {
+    const input = angularInput(key, value);
+    const name = input.replace(/^(?:\[|bind-)|\]$/g, '');
+    if (input === 'class') {
+      // Check quoted branches but leave an open-ended class list for review.
+      const classes = decodedValue(value);
+      if (/(?:^|\s)\{\{[^'"`{}]+\}\}(?:\s|$)/.test(classes)) return true;
+      return classes.split(/[\s'"`]+/).some(token => conflict(token, false));
+    }
+    if (input === 'style') {
+      const style = normalizedStyle(value);
+      if (style.includes('{{') || (!visibility && /(?:^|;)\s*display\s*:/i.test(style))) return true;
+      return grid
+        ? /(?:^|;)\s*(?:grid[\w-]*|(?:row-|column-)?gap)\s*:/i.test(style)
+        : /(?:^|;)\s*flex-(?:direction|wrap|flow)\s*:/i.test(style);
+    }
+    if (/^(?:hidden|ngClass|ngStyle)(?:\.|$)/.test(name)) return true;
+    if (input === name && !value.includes('{{')) return false;
+    if (name.startsWith('class.')) return conflict(name.slice(6), true);
+    if (/^(?:className|(?:attr\.)?(?:hidden|class|style)|style\.display)$/.test(name)) return true;
+    return grid
+      ? /^style\.(?:grid|gap|(?:row|column)-?gap)/i.test(name)
+      : /^style\.flex-?(?:direction|wrap|flow)$/i.test(name);
+  });
+}
+
 export function needsManualDisplay(element: Element): boolean {
   const attrs = Object.entries(element.attribs).map(([name, value]) => [angularInput(name, value), value]);
-  if (
-    attrs.some(([name]) => /^(?:\[|bind-)?gdInline(?:\.|\]|$)/.test(name)) &&
-    attrs.some(([name]) => /^(?:\[|bind-)?fxLayout/.test(name))
-  )
-    return true;
-  // A class property binding takes precedence over a static utility and
-  // over a class map. Angular can therefore remove the projected display.
-  if (
-    attrs.some(([name]) => /^(?:\[|bind-)?(?:fxLayout|gd(?:Rows|Columns|Gap))/.test(name)) &&
-    attrs.some(([name]) => {
-      if (/^(?:\[|bind-)(?:attr\.class|className)\]?$/.test(name)) return true;
-      const token = /^(?:\[|bind-)class\.(.+?)\]?$/.exec(name)?.[1];
-      if (!token) return false;
-      const normalized = layoutUtility(element, token);
-      return displayUtility.test(normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, ''));
-    })
-  )
-    return true;
   const inputs = attrs.filter(([name]) => visibilityInput.test(name));
+  const inline = attrs.some(([name]) => /^(?:\[|bind-)?gdInline(?:\.|\]|$)/.test(name));
+  if (inline && attrs.some(([name]) => /^(?:\[|bind-)?fxLayout/.test(name))) return true;
+  const flex = attrs.some(([name]) => /^(?:\[|bind-)?fxLayout(?:Align)?(?:\.|\]|$)/.test(name));
+  const grid = attrs.some(([name]) => /^(?:\[|bind-)?gd(?:Rows|Columns|Gap)(?:\.|\]|$)/.test(name));
+  if (flex && (grid || hasLayoutConflict(element, 'flex', !!inputs.length))) return true;
+  // gdInline owners run the same check in grouped conversion so unrelated
+  // attributes can still migrate when that particular group is preserved.
+  if (grid && !inline && hasLayoutConflict(element, 'grid', !!inputs.length)) return true;
   if (!inputs.length) return false;
   const dynamic = inputs.some(([name, value]) => !name.startsWith('fx') || value.includes('{{'));
   // Avoid replacing just one of two inputs that control display.
@@ -73,7 +127,7 @@ export function needsManualDisplay(element: Element): boolean {
       const bound = key !== name || value.includes('{{');
       if (/^(?:fxLayout|gd(?:Rows|Columns|Gap))/.test(name)) return (bound && !dynamic) || /\binline\b/i.test(value);
       if (/^(?:hidden|ngClass|ngStyle)(?:\.|$)/.test(name)) return true;
-      return bound && /^(?:attr\.)?(?:hidden|style(?:\.display)?|class(?:\..+)?)$/.test(name);
+      return bound && /^(?:attr\.)?(?:hidden|style(?:\.display)?|className|class(?:\..+)?)$/.test(name);
     })
   );
 }

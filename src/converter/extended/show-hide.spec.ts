@@ -1,6 +1,84 @@
 import { expectValidConversion } from '../../util/test-util';
 import { transformTemplate } from '../transform';
 
+describe('display conflicts without a sizing child', () => {
+  it.each([
+    ['fxLayout="row" fxLayoutGap="8px"', 'class="hidden"'],
+    ['fxLayout="row"', 'class="grid"'],
+    ['fxLayout="row"', 'class="inline-flex"'],
+    ['fxLayout="row"', 'class="xs:flex-col"'],
+    ['fxLayout="row"', 'class="flex&#45;col"'],
+    ['fxLayout="row"', 'class="card {{ layoutClasses }}"'],
+    ['fxLayout="row"', 'gdColumns="1fr"'],
+    ['fxLayout="row"', 'class="[flex-direction:column]"'],
+    ['fxLayout="row"', `class="{{ active ? 'grid' : 'tag' }}"`],
+    ['fxLayout="column"', '[class.flex-col]="false"'],
+    ['fxLayout="row wrap"', 'data-bind-class.flex-wrap="enabled"'],
+    ['fxLayout="row wrap"', 'class="flex-nowrap"'],
+    ['fxLayout="row"', 'style="/* fallback */ display: grid"'],
+    ['fxLayout="column"', 'style="flex-direction /**/:row"'],
+    ['fxLayout="column"', 'style="flex-flow&#58; row wrap"'],
+    ['fxLayout.xs="row"', '[style.flexWrap]="wrap"'],
+    ['fxLayoutAlign="center"', '[style.display]="mode"'],
+    ['fxLayoutAlign="center"', 'style="display&#58;none"'],
+    ['fxLayout="row"', 'bind-style.flex-direction="direction"'],
+    ['fxLayout="row"', '[className]="label"'],
+    ['fxLayout="row"', '[ngClass]="classes"'],
+    ['fxLayout="row"', 'data-[class]="classes"'],
+    ['fxHide', '[className]="label"'],
+    ['fxShow.xs', 'className="{{label}}"'],
+    ['[fxHide]="busy"', 'data-bind-className="label"'],
+    ['gdColumns="1fr"', 'class="flex"'],
+    ['gdColumns="1fr"', 'class="grid-cols-2"'],
+    ['gdRows="1fr"', 'style="display /**/:flex"'],
+    ['gdGap="8px"', '[style.rowGap.px]="size"'],
+    ['gdColumns="1fr" gdInline="false"', 'class="inline-grid"'],
+    ['gdColumns="1fr" gdInline', 'class="grid"'],
+    ['gdColumns="1fr" [gdInline]="inline"', 'class="inline-grid"'],
+    ['gdRows="1fr" gdInline', '[style.display]="display"'],
+    ['gdRows="1fr" gdInline', '[attr.class]="label"'],
+  ])('preserves %s with %s in either order', (directives, conflict) => {
+    for (const attrs of [`${directives} ${conflict}`, `${conflict} ${directives}`]) {
+      const input = `<section ${attrs}><i>A</i><i>B</i></section>`;
+      const result = transformTemplate(input);
+      expect(result.html).toBe(input);
+      expect(result.warnings.length).toBeGreaterThan(0);
+      expect(transformTemplate(result.html)).toEqual(result);
+    }
+  });
+
+  it.each([
+    [3, 'tw-', 'class="tw-flex-col"'],
+    [3, 'tw-', 'class="xs:!tw-flex-nowrap"'],
+    [4, 'tw', 'class="tw:xs:flex-col!"'],
+    [4, 'tw', '[class.tw:flex-row]="active"'],
+  ] as const)(
+    'protects the layout and its children on Tailwind %i with prefix %s and %s',
+    (major, prefix, conflict) => {
+      const options = { major, prefix };
+      const input = `<div ${conflict} fxLayout="row wrap"><i fxFlex="50"></i></div>`;
+      const result = transformTemplate(input, options);
+      expect(result.html).toBe(input);
+      expect(result.warnings).toContain('Manual migration required for fxLayout');
+      expect(transformTemplate(result.html, options)).toEqual(result);
+    },
+  );
+
+  it.each([
+    ['class="flex flex-col" fxLayout="column wrap"', 'class="flex flex-col flex-wrap"'],
+    ['class="inline-grid" gdInline gdRows="1fr"', 'class="inline-grid grid-rows-[1fr]"'],
+    ['style="/* display:none */ color:red" fxLayout="row"', 'class="flex flex-row"'],
+    ['[class.active]="active" fxLayout="row"', 'class="flex flex-row"'],
+    ['[style.width.px]="size" fxLayout="column"', 'class="flex flex-col"'],
+    ['style="display /**/ &#58; inline-block" fxHide fxShow.xs', 'class="!hidden xs:!inline-block"'],
+  ])('allows compatible styles for %s', (attrs, classes) => {
+    const result = transformTemplate(`<section ${attrs}></section>`);
+    expect(result.html).toContain(classes);
+    expect(result.warnings).toEqual([]);
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+});
+
 describe('fxShow and fxHide directive migration', () => {
   it('restores a span’s native inline display after hiding it at the base breakpoint', () => {
     const result = transformTemplate('<span fxHide fxShow.xs>abc</span>');

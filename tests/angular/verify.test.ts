@@ -1,10 +1,31 @@
 import { execFileSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import compiler from '@angular/compiler-cli/package.json';
 import tailwind from '@tailwindcss/postcss';
 import postcss from 'postcss';
 import { expect, test } from 'vitest';
+
+test('resolves spacing when the active theme precedes a reference', { timeout: 30_000 }, async t => {
+  const project = mkdtempSync(join(import.meta.dirname, '.migration-'));
+  t.onTestFinished(() => rmSync(project, { recursive: true, force: true }));
+  const src = join(project, 'src');
+  mkdirSync(src);
+  const from = join(src, 'styles.css');
+  const template = join(src, 'card.html');
+  writeFileSync(join(project, 'package.json'), '{"dependencies":{"tailwindcss":"^4.0.0"}}');
+  writeFileSync(template, '<div fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></div>');
+  writeFileSync(from, '@import "tailwindcss";\n@import "tailwindcss" reference;');
+  const cli = resolve(import.meta.dirname, '../../dist/main.js');
+  execFileSync(process.execPath, [cli, '--input', project, '--skip-install'], { cwd: project });
+  expect(readFileSync(template, 'utf8')).toContain('gap-2');
+  const { css } = await postcss([tailwind({ base: project, optimize: false })]).process(readFileSync(from, 'utf8'), {
+    from,
+  });
+  // The selector alone is insufficient if --spacing is neither defined nor backed by a fallback.
+  expect(css).toMatch(/\.gap-2\s*\{\s*gap: calc\(var\(--spacing(?:, 0\.25rem)?\) \* 2\)/);
+  expect(css).toMatch(/--spacing: 0\.25rem|var\(--spacing, 0\.25rem\)/);
+});
 
 test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 120_000 }, async t => {
   // Keep the copy below this package so TypeScript resolves the fixture's Angular dependencies.

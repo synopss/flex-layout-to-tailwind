@@ -46,9 +46,13 @@ FLTT considers a sizing directive and its inputs as one group, including respons
 
 The sizing examples assume a nonwrapping row. Percentage sizes normally cap the item's width. A wrapped row uses the exact percentage as its basis for line breaking. Fixed lengths can set both minimum and maximum sizes. Column layouts use height instead, and responsive changes clear obsolete bounds. When a parent has a bound or unsupported direction, FLTT keeps its layout and dependent sizing and offset inputs together for review. The reverse also applies. A child that still needs Angular sizing can set an inline direction on its parent, so FLTT keeps the parent layout and its dependent items together. Existing sizing styles and utilities that could override the generated classes also require review.
 
-Flex-Layout normally adds flex display to a plain parent. FLTT adds `flex` to that parent when migrating the child, looking through `ng-container` wrappers. For example, `<section><i fxFlex></i></section>` becomes `<section class="flex"><i class="flex-1"></i></section>`. When only responsive children supply the layout, FLTT limits the inferred display to those breakpoints. Conditional children may require review. Check layouts controlled by external CSS, a component host outside the template, or a custom `addFlexToParent` setting.
+Flex-Layout normally adds flex display to a plain parent. FLTT adds `flex` to that parent when migrating the child, looking through `ng-container` wrappers. For example, `<section><i fxFlex></i></section>` becomes `<section class="flex"><i class="flex-1"></i></section>`. A responsive-only child can enable flex display that persists after a resize. For example, with `<section><i fxFlex.xs="50"></i></section>`, opening the page on a phone and resizing to desktop can give a different result from opening it on desktop. FLTT leaves this group for review unless the parent already supplies the required display. Conditional children may also require review.
+
+An explicit structural template such as `<ng-template [ngIf]="shown">` inserts its children into the surrounding layout. FLTT follows that relationship when determining the sizing axis or keeping an unresolved group together. An ordinary template reference can render elsewhere, so FLTT avoids inferring its layout. When an outlet such as `ngTemplateOutlet` or an `ngIf` alternative can insert a different template, FLTT keeps the surrounding layout for review. Check layouts controlled by external CSS, a component host outside the template, or a custom `addFlexToParent` setting.
 
 FLTT resolves visibility and layout together. A hidden container stays hidden when its direction changes. Showing it restores its active flex or grid display. With visibility alone, `[display:revert]` restores the browser default, so a `span` remains inline. Check custom styles that override that default. A simple inline display declaration or display utility stays intact. For example, `<span fxHide.xs style="display:inline-block">` becomes `<span class="xs:!hidden" style="display:inline-block">`. Showing the span after a base hide uses `xs:!inline-block`. Dynamic display bindings, competing declarations and `!important` styles need manual review.
+
+Existing display, direction and wrapping utilities can override a generated class. For example, FLTT keeps `<section fxLayout="row" class="hidden">` for review even when no child has a sizing directive. It also checks Angular bindings such as `[className]` and `[class.flex-col]` and reads inline styles with comments and encoded characters.
 
 ## Grid containers
 
@@ -82,12 +86,24 @@ An ordinary gap alone does not establish a flex container. FLTT keeps it for rev
 
 Nonwrapping rows use `gap-x-[10%]` for `fxLayoutGap="10%"`. The browser applies spacing between visible items in visual order, including when a child is hidden on phones. Columns and wrapping layouts use trailing margins to preserve width-relative percentages and line breaks. FLTT clears stale spacing when the layout changes. It warns when margins cannot safely account for visibility, order, reverse offsets or a change between ordinary and grid spacing.
 
+Angular visibility directives notify a retained gap when children appear or disappear. If the parent still needs `fxLayoutGap`, FLTT also keeps its children’s visibility and order directives. The following group stays intact because the bound size requires Angular.
+
+```html
+<section fxLayout="row" fxLayoutGap="8px">
+  <i [fxFlex]="size">A</i><b [fxHide]="hidden">B</b>
+</section>
+```
+
+Check existing spacing rules before migrating. For example, a row with `class="gap-8"` and `fxLayoutGap="8px"` can have a 32px native gap plus an 8px margin. FLTT preserves those inputs because two Tailwind gap utilities would compete.
+
 Check the rendered layout on both sides of breakpoint boundaries, especially when overriding direction, spacing or visibility. A second migration should leave the template byte-for-byte unchanged.
 
 ## Tailwind prefixes
 
 Standard project setup reads a static `prefix` from the exported Tailwind 3 config object or a Tailwind 4 `prefix(...)` declaration on a theme or theme-bearing import. Existing class names are left alone. With `tw-` in v3, `xs:flex-col` becomes `xs:tw-flex-col`. With `prefix(tw)` in v4, it becomes `tw:xs:flex-col`. This also applies to the utility names in generated Angular bindings.
 
-The manifest must select one supported Tailwind major. In either version a stylesheet’s `@config` must point to the selected root config. A Tailwind 4 import with `reference` alone supplies no utilities. Generated content paths cover `.htm` and `.html` in any letter case along with `.ts`.
+The manifest must select one supported Tailwind major. In either version a stylesheet’s `@config` must point to the selected root config. FLTT checks nested declarations too, because Tailwind 3 can select a config inside a layer. Put the prefix directly in the exported object. An unresolved assignment like `module.exports[key] = value` can overwrite it and stops setup.
+
+In Tailwind 4, load the active theme before a theme reference. A reference-only import supplies no utilities, and a theme reference loaded first can leave spacing variables undefined. For example, place `@import "tailwindcss";` before `@reference "tailwindcss";`. Generated content paths cover `.htm` and `.html` in any letter case along with `.ts`.
 
 The CLI does not execute config code or follow imports to infer a prefix. Resolve ambiguous declarations and incompatible Tailwind versions before applying changes. A template-only migration skips project inspection and uses unprefixed utilities.

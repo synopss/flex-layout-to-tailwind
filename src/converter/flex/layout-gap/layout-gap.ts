@@ -1,5 +1,5 @@
 import { type Element, isTag } from 'domhandler';
-import { addClasses, layoutUtility } from '../../../util/html';
+import { addClasses, decodedValue, layoutUtility, normalizedStyle, utility } from '../../../util/html';
 import { Breakpoint, classesWithBreakpoint, flexLayoutAttribute, SCREEN_ALIASES } from '../../../util/breakpoint';
 import { toTailwindValue } from '../../../util/tailwind';
 import { validateFxLayoutValue } from '../layout/layout';
@@ -13,21 +13,41 @@ const trailingMargin: Record<string, string> = {
   'flex-col-reverse': 'mt',
 };
 
-function hasInlineSpacing(element: Element, property: 'margin' | 'padding' | 'gap') {
+const gapClass = /(?:^|:)!?(?:gap-\S+|\[(?:grid-)?(?:row-|column-)?gap:)/;
+const orderOrVisibilityClass = /(?:^|:)!?(?:hidden!?$|-?order-\S+|\[(?:display|order):)/;
+
+function classConflict(parent: Element, name: string, value: string, pattern: RegExp) {
+  const binding = /^(?:\[|bind-)class\.(.+?)\]?$/.exec(name);
+  if (name !== 'class' && !binding) return /^(?:\[|bind-)?(?:attr\.class|ngClass|className|class)\]?$/.test(name);
+  // Inspect quoted alternatives inside interpolations as well as static tokens.
+  const tokens = binding ? [binding[1]] : decodedValue(value).split(/[\s'"`]+/);
+  return tokens.some(token => {
+    // The parent carries the prefix even for a skipped ngNonBindable child.
+    // Tailwind 3 emits arbitrary properties without a configured prefix.
+    const normalized = layoutUtility(parent, token) || (utility(parent, token) === token ? token : '');
+    return pattern.test(normalized);
+  });
+}
+
+function hasSpacingConflict(element: Element, property: 'margin' | 'padding' | 'gap') {
   return Object.entries(element.attribs).some(([key, value]) => {
     const input = angularInput(key, value);
+    // A native gap adds to Angular's margins. Two gap utilities would compete.
+    if (property === 'gap' && classConflict(element, input, value, gapClass)) return true;
     if (input === 'style') {
       if (value.includes('{{')) return true;
-      return value.split(';').some(declaration => {
-        const name = declaration.split(':', 1)[0].trim().toLowerCase();
-        return property === 'gap'
-          ? /^(?:row-|column-)?gap$/.test(name)
-          : name === property || name.startsWith(property + '-');
-      });
+      return normalizedStyle(value)
+        .split(';')
+        .some(declaration => {
+          const name = declaration.split(':', 1)[0].trim().toLowerCase();
+          return property === 'gap'
+            ? /^(?:grid-)?(?:row-|column-)?gap$/.test(name)
+            : name === property || name.startsWith(property + '-');
+        });
     }
     const name = input.replace(/^(?:\[|bind-)|\]$/g, '');
     if (/^(?:ngStyle|attr\.style|style)$/.test(name)) return true;
-    if (property === 'gap') return /^style\.(?:row-?|column-?)?gap(?:\.|$)/i.test(name);
+    if (property === 'gap') return /^style\.(?:grid-?)?(?:row-?|column-?)?gap(?:\.|$)/i.test(name);
     return name.toLowerCase().startsWith('style.' + property);
   });
 }
@@ -41,23 +61,16 @@ function childSpacing(element: Element, property: 'margin' | 'padding') {
     if (!child || !isTag(child)) continue;
     if (child.name === 'ng-container' || child.name === 'ng-template') {
       for (const item of child.children) pending.push(item);
-    } else if (hasInlineSpacing(child, property)) return true;
+    } else if (hasSpacingConflict(child, property)) return true;
   }
   return false;
 }
 
 function changesOrderOrVisibility(parent: Element, name: string, value: string): boolean {
-  if (name === 'style') return /\b(?:display|order)\s*:/i.test(value);
-  const classBinding = /^(?:\[|bind-)class\.(.+?)\]?$/.exec(name);
-  if (name === 'class' || classBinding) {
-    if (name === 'class' && value.includes('{{')) return true;
-    const classes = classBinding ? [classBinding[1]] : value.split(/\s+/);
-    // The parent carries the prefix even for a skipped ngNonBindable child.
-    return classes.some(token => /(?:^|:)!?(?:hidden!?|-?order-\S+)$/.test(layoutUtility(parent, token)));
-  }
-  return /^(?:\[|bind-)?(?:hidden|attr\.(?:hidden|class|style)|style(?:\.(?:display|order))?|ngStyle|ngClass|class(?:\.hidden)?)\]?$/.test(
-    name,
-  );
+  if (name === 'style') return /\b(?:display|order)\s*:/i.test(normalizedStyle(value));
+  if (name === 'class' && value.includes('{{')) return true;
+  if (classConflict(parent, name, value, orderOrVisibilityClass)) return true;
+  return /^(?:\[|bind-)?(?:hidden|attr\.(?:hidden|style)|style(?:\.(?:display|order))?|ngStyle)\]?$/.test(name);
 }
 
 function conflictsWithGap(
@@ -93,9 +106,10 @@ export function needsManualGap(element: Element): boolean {
   // Switching modes must also clear child padding and negative margins.
   const grids = gaps.filter(value => value.endsWith(' grid'));
   if (grids.length)
-    return grids.length !== gaps.length || hasInlineSpacing(element, 'margin') || childSpacing(element, 'padding');
+    return grids.length !== gaps.length || hasSpacingConflict(element, 'margin') || childSpacing(element, 'padding');
   if (childSpacing(element, 'margin')) return true;
   if (names.some(name => /^(?:\[|bind-)fxLayout(?:\.|\]|$)/.test(name))) return true;
+  const nativeGapConflict = hasSpacingConflict(element, 'gap');
   return Object.values(SCREEN_ALIASES).some(aliases => {
     const active: DirectiveGroup = { ...groups.get(undefined) };
     for (const alias of aliases) Object.assign(active, groups.get(alias));
@@ -105,7 +119,7 @@ export function needsManualGap(element: Element): boolean {
       if (active.fxLayoutAlign === undefined || !isLiteral('fxLayoutAlign', active.fxLayoutAlign)) return true;
     } else if (!isLiteral('fxLayout', active.fxLayout)) return true;
     const margins = !spacing(active.fxLayoutGap, active.fxLayout).startsWith('gap');
-    if (!margins && hasInlineSpacing(element, 'gap')) return true;
+    if (!margins && nativeGapConflict) return true;
     const reverse = /-reverse/i.test(active.fxLayout ?? '');
     if (!margins && !reverse) return false;
     return element.children.some(child => isTag(child) && conflictsWithGap(element, child, aliases, margins, reverse));

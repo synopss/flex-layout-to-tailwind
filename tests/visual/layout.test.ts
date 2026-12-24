@@ -14,6 +14,8 @@ declare const fixture: typeof import('./render');
 const original = ['cards.html', 'responsive.html']
   .map(name => readFileSync(join(import.meta.dirname, name), 'utf8'))
   .join('\n');
+const retained = readFileSync(join(import.meta.dirname, 'retained.html'), 'utf8');
+let partial: string;
 const project = mkdtempSync(join(tmpdir(), 'fltt-visual-'));
 const bundle = join(project, 'render.js');
 let browser: Browser;
@@ -25,13 +27,17 @@ let utilities: string;
 beforeAll(async () => {
   const template = join(project, 'cards.html');
   writeFileSync(template, original);
+  const mixed = join(project, 'retained.html');
+  writeFileSync(mixed, retained);
   const cli = join(import.meta.dirname, '../../dist/main.js');
   execFileSync(process.execPath, [cli, '--templates-only', '--input', project], { cwd: project, timeout: 30000 });
+  partial = readFileSync(mixed, 'utf8');
+  expect(partial).toContain('id="independent" class="flex flex-col"');
   migrated = readFileSync(template, 'utf8');
   expect(migrated).not.toMatch(/\b(?:fx(?:Layout|Flex|Hide|Show|Grow|Shrink)|gd(?:Inline|Columns))/);
 
   const config = createRequire(import.meta.url)('../../stubs/config.js');
-  const plugin = tailwindcss({ ...config, content: [{ raw: migrated, extension: 'html' }] });
+  const plugin = tailwindcss({ ...config, content: [{ raw: migrated + '\n' + partial, extension: 'html' }] });
   utilities = (await postcss([plugin]).process('@tailwind utilities;', { from: undefined })).css;
   await build({
     configFile: false,
@@ -56,8 +62,8 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function render(legacy: boolean) {
-  const page = await browser.newPage({ viewport: { width: 375, height: 160 } });
+async function render(legacy: boolean, mixed?: string, width = 375) {
+  const page = await browser.newPage({ viewport: { width, height: 160 } });
   await page.setContent('<!doctype html><app-root></app-root>');
   await page.addStyleTag({
     content: `
@@ -68,11 +74,11 @@ async function render(legacy: boolean) {
       #responsive { width: 320px; margin-top: 160px; }
       #wrapping { width: 160px; }
       #wrapping > i { width: 110px; height: 40px; }
-      ${legacy ? '' : utilities}
+      ${legacy && !mixed ? '' : utilities}
     `,
   });
   await page.addScriptTag({ path: bundle });
-  const data = { html: legacy ? original : migrated, legacy };
+  const data = { html: mixed ?? (legacy ? original : migrated), legacy };
   await page.evaluate(({ html, legacy }) => fixture.render(html, legacy), data);
   return page;
 }
@@ -241,5 +247,67 @@ test('keeps main-axis bounds in sync as grow and shrink change at runtime', asyn
     const [reference, migrated] = await Promise.all([read(before), read(after)]);
     expect(reference[0]).toMatchObject({ grow, shrink });
     expect(migrated).toEqual(reference);
+  }
+});
+
+// Both sides of a partial migration use Flex-Layout and the same Tailwind CSS.
+// Reusing the live pages tests Angular's updates after the initial render.
+test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 30000 }, async (initial, t) => {
+  const pages = await Promise.all([render(true, retained, initial), render(true, partial, initial)]);
+  t.onTestFinished(async () => {
+    await Promise.all(pages.map(page => page.close()));
+  });
+  const read = (page: Page) =>
+    page.evaluate(() => {
+      const byId = (id: string) => document.getElementById(id)!;
+      const style = (id: string) => getComputedStyle(byId(id));
+      const gap = (id: string) => {
+        const [a, b] = Array.from(byId(id).children, child => child.getBoundingClientRect());
+        return b.left - a.right;
+      };
+      const [a, b] = byId('trailing').children;
+      return {
+        hide: getComputedStyle(byId('toggle-hide').children[0]).marginRight,
+        show: getComputedStyle(byId('toggle-show').children[0]).marginRight,
+        template: style('template').flexDirection,
+        count: byId('template').childElementCount,
+        implicit: style('responsive-parent').display,
+        containerDisplay: style('container-display').display,
+        spanDisplay: style('replace-class').display,
+        direction: style('direction').flexDirection,
+        lineOffset: b.getBoundingClientRect().top - a.getBoundingClientRect().top,
+        comment: gap('comment'),
+        combined: gap('combined'),
+        independent: style('independent').flexDirection,
+      };
+    });
+
+  // Toggle without changing width first. A media update can otherwise
+  // recalculate margins and hide a missing visibility notification.
+  let activated = false;
+  for (const [step, width] of [initial, initial, initial, initial === 375 ? 1024 : 375, initial].entries()) {
+    const hidden = step % 2 === 0;
+    activated ||= width === 375;
+    await Promise.all(
+      pages.map(async page => {
+        await page.setViewportSize({ width, height: 720 });
+        await page.evaluate(value => fixture.setHidden(value), hidden);
+      }),
+    );
+    const expected = {
+      hide: hidden ? '0px' : '8px',
+      show: hidden ? '8px' : '0px',
+      template: width === 375 ? 'column' : 'row',
+      count: 2,
+      implicit: activated ? 'flex' : 'block',
+      containerDisplay: 'flex',
+      spanDisplay: 'none',
+      direction: 'row',
+      lineOffset: 0,
+      comment: 8,
+      combined: 40,
+      independent: 'column',
+    };
+    for (const page of pages) await expect.poll(() => read(page), { timeout: 5000 }).toEqual(expected);
   }
 });

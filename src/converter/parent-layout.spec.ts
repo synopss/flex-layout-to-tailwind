@@ -12,6 +12,18 @@ describe('layout dependencies across elements', () => {
     'fxLayout="column" style="display:grid"',
     'fxLayout="column" class="grid"',
     'class="grid"',
+    'class="flex !flex-col"',
+    'class="flex flex-col!"',
+    'class="flex [flex-direction:column]"',
+    'class="flex sm:flex-col"',
+    'class="flex flex-row flex-col"',
+    'class="flex [flex-wrap:wrap]"',
+    '[className]="mode"',
+    'className="{{mode}}"',
+    'class.hidden="{{hide}}"',
+    'style.display="{{mode}}"',
+    'style="/* fallback */ flex-flow:column"',
+    'style="display&#58;grid"',
     '[class.flex]="active"',
     'class="{{ mode }}"',
   ])('keeps sizing, offsets and their parent together for %s', attributes => {
@@ -51,11 +63,88 @@ describe('layout dependencies across elements', () => {
     expect(transformTemplate(result.html)).toEqual(result);
   });
 
-  it('limits implicit display to the active ranges of responsive-only children', () => {
-    const input = '<div><i fxFlex.md="50"></i><b fxFlexOffset.xs="10px"></b></div>';
-    const result = transformTemplate(input);
-    expect(result.html).toContain('<div class="md:flex xs:flex">');
+  it.each([
+    '<div><i fxFlex.md="50"></i><b fxFlexOffset.xs="10px"></b></div>',
+    '<div><i fxFlex.xs="50">A</i><b>B</b></div>',
+    '<div fxLayout.sm="column"><i fxFlex.lt-lg="50"></i></div>',
+    '<div><ng-template [ngIf]="shown"><i fxFlex></i></ng-template></div>',
+  ])('retains a stateful implicit layout in %s', html => {
+    const result = transformTemplate(html);
+    expect(result.html).toBe(html);
+    expect(result.warnings.length).toBeGreaterThan(0);
     expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it('still converts a responsive child when the parent supplies all active ranges', () => {
+    const html = '<div fxLayout.lt-md="column"><i fxFlex.xs="50"></i></div>';
+    const result = transformTemplate(html);
+    expect(result.html).toContain('xs:max-h-[50%]');
+    expect(result.warnings).toEqual([]);
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it.each(['[ngIf]="shown"', 'ngFor [ngForOf]="items"', 'bind-ngIf="shown"', '[ngSwitchCase]="value"'])(
+    'links a structural template to its rendered parent for %s',
+    directive => {
+      const section = `<section fxLayout="row" fxLayout.xs="column"><ng-template ${directive}><ng-container><i [fxFlex]="size"></i></ng-container></ng-template><b fxFlex="50"></b></section>`;
+      const result = transformTemplate(section);
+      expect(result.html).toBe(section);
+      expect(result.warnings).toContain('Manual migration required for fxLayout.xs');
+      expect(transformTemplate(result.html)).toEqual(result);
+    },
+  );
+
+  it.each([
+    '<ng-container *ngTemplateOutlet="other"></ng-container>',
+    '<ng-container [ngTemplateOutlet]="other"></ng-container>',
+    '<ng-template [ngIf]="shown" [ngIfElse]="other"></ng-template>',
+    '<i *ngIf="shown; else other"></i>',
+  ])('keeps the host and detached view together for %s', outlet => {
+    const html = `<section fxLayout="row" fxLayout.xs="column" fxLayoutGap="8px"><i fxFlex="50">A</i>${outlet}</section><ng-template #other><b [fxHide]="hidden">B</b><i [fxFlex]="size"></i></ng-template>`;
+    const result = transformTemplate(html);
+    expect(result.html).toBe(html);
+    expect(result.warnings).toContain('Manual migration required for [fxHide]');
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it('keeps visibility and the retained gap together for a local template outlet', () => {
+    const html =
+      '<div fxLayout="row" fxLayoutGap="8px"><i [fxFlex]="size"></i><ng-template #other><b [fxHide]="hidden"></b></ng-template><ng-container *ngTemplateOutlet="other"></ng-container></div>';
+    expect(transformTemplate(html).html).toBe(html);
+  });
+
+  it('resolves decoded parent utilities without changing the source class', () => {
+    const result = transformTemplate('<div class="flex flex-&#99;ol"><i fxFlex="50"></i></div>');
+    expect(result.html).toContain('class="flex flex-&#99;ol"');
+    expect(result.html).toContain('max-h-[50%]');
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it('resolves a known column through a structural template', () => {
+    const html = '<div fxLayout="column"><ng-template [ngIf]="shown"><i fxFlex="50"></i></ng-template></div>';
+    const result = transformTemplate(html);
+    expect(result.html).toContain('max-h-[50%]');
+    expect(result.warnings).toEqual([]);
+    expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it.each(['[fxHide]="hidden"', 'data-bind-fxShow="shown"', 'fxHide.xs', 'fxFlexOrder="2"'])(
+    'restores %s when a retained flex item keeps the parent gap',
+    directive => {
+      for (const gap of ['fxLayoutGap="8px"', 'fxLayoutGap.md="8px grid"']) {
+        const section = `<section fxLayout="row" ${gap}><i [fxFlex]="size">A</i><ng-container><b ${directive}>B</b></ng-container></section>`;
+        const result = transformTemplate(section + '<i fxHide></i>');
+        expect(result.html).toBe(section + '<i class="hidden"></i>');
+        expect(result.warnings).toContain('Manual migration required for ' + directive.split('=')[0]);
+        expect(transformTemplate(result.html)).toEqual(result);
+      }
+    },
+  );
+
+  it('propagates gap restoration through nested structural children', () => {
+    const section =
+      '<section fxLayout="row" fxLayoutGap="8px"><i [fxFlex]="size"></i><ng-template [ngIf]="shown"><b [fxHide]="hidden" fxLayout="column" fxLayoutGap="4px"><i fxFlex="50"></i><i [fxShow]="shown"></i></b></ng-template></section>';
+    expect(transformTemplate(section).html).toBe(section);
   });
 
   it('leaves the parent alone if its only selector cannot migrate', () => {
@@ -86,8 +175,8 @@ describe('static tokens in interpolated class attributes', () => {
   });
 
   it('retains existing spacing and avoids duplicating unconditional utilities', () => {
-    const input = `<div class="flex  {{ active ? 'x gap-x-[10%] y' : 'x' }}" fxLayout="row" fxLayoutGap="10%"></div>`;
-    const html = `<div class="flex  {{ active ? 'x gap-x-[10%] y' : 'x' }} flex-row gap-x-[10%]"></div>`;
+    const input = `<div class="flex  {{ active ? 'x px-2 y' : 'x' }}" fxLayout="row" fxLayoutGap="10%"></div>`;
+    const html = `<div class="flex  {{ active ? 'x px-2 y' : 'x' }} flex-row gap-x-[10%]"></div>`;
     expect(transformTemplate(input)).toEqual({ html, warnings: [] });
     expect(transformTemplate(html)).toEqual({ html, warnings: [] });
   });
