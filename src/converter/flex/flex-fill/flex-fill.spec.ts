@@ -1,11 +1,8 @@
-import { expectValidConversion } from '../../../util/test-util';
+import { expectDivClasses } from '../../../util/test-util';
 
-describe('fxFlexFill & fxFill directives migration', () => {
-  it('should convert fxFlexFill', () => {
-    expectValidConversion(`<div fxFlexFill></div>`, 'h-full w-full min-h-full min-w-full');
-  });
-
-  it('should convert fxFill', () => {
-    expectValidConversion(`<div fxFill=""></div>`, 'h-full w-full min-h-full min-w-full');
-  });
+it.each([
+  ['fxFlexFill', 'h-full w-full min-h-full min-w-full'],
+  ['fxFill=""', 'h-full w-full min-h-full min-w-full'],
+])('converts %s to %s', (attributes, classes) => {
+  expectDivClasses(attributes, classes);
 });

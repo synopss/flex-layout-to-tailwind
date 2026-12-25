@@ -1,9 +1,6 @@
 import { posix } from 'node:path';
 import { parse, type AtRule, type Root } from 'postcss';
-
-export function rejectPrefix(file: string, reason: string): never {
-  throw new Error(`Unsupported Tailwind prefix in ${file}. ${reason} Resolve the prefix before migrating.`);
-}
+import { rejectPrefix } from './config-prefix';
 
 // Keep the original text, including comments, BOM and line endings.
 // CSS imports must precede the rules Tailwind generates.

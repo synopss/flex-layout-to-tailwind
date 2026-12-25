@@ -2,6 +2,7 @@ import type { Element } from 'domhandler';
 import { Breakpoint, FLEX_LAYOUT_BREAKPOINTS, SCREEN_ALIASES, flexLayoutAttribute } from '../util/breakpoint';
 import {
   angularInput,
+  unboundName,
   DirectiveGroup,
   DirectiveGroups,
   FLEX_LAYOUT_ATTRIBUTES,
@@ -52,7 +53,7 @@ function preserveDependencies(element: Element, groups: DirectiveGroups) {
   const manual = new Set<FlexLayoutAttribute>();
   for (const [key, value] of Object.entries(element.attribs)) {
     const input = angularInput(key, value);
-    const plain = input.replace(/^(?:\[|bind-)|\]$/g, '');
+    const plain = unboundName(input);
     const [name, alias] = plain.split('.', 2);
     if (name === 'gdInline') {
       manual.add('gdColumns');
@@ -89,6 +90,8 @@ function preserveDependencies(element: Element, groups: DirectiveGroups) {
 // aliases, emit one result per disjoint screen using Angular's priority order.
 export function resolveGroups(element: Element) {
   const groups = groupDirectives(element.attribs);
+  // Remove unsupported inputs and their dependent aliases before expanding
+  // overlaps. The converters below this point receive validated literals only.
   preserveDependencies(element, groups);
   if (!groups.size) return;
   const needsLayout = [...groups.values()].some(
@@ -98,15 +101,6 @@ export function resolveGroups(element: Element) {
   const ranges = Object.values(SCREEN_ALIASES);
   const overlap = ranges.some(aliases => aliases.filter(key => groups.has(key) || layouts.has(key)).length > 1);
   if (!overlap) return { groups, layouts };
-
-  // A partial expansion would leave overlapping source directives and new
-  // utilities on the same element. Let the transformer report those attributes.
-  for (const group of groups.values()) {
-    for (const name of FLEX_LAYOUT_ATTRIBUTES) {
-      const value = group[name];
-      if (value !== undefined && !isLiteral(name, value)) return;
-    }
-  }
 
   const resolved: DirectiveGroups = new Map();
   const expanded: ParentLayouts = new Map();

@@ -4,7 +4,6 @@ FLTT helps Angular maintainers replace literal Angular Flex-Layout directives an
 
 ## Choose a workflow
 
-- **Learn a mapping.** Run `npm run playground` in the repository. Edit a sample, compare the generated markup and explore how the layout changes across breakpoints. The diagrams illustrate a subset of flex behavior.
 - **Review a migration.** Run `fltt --input ./app --dry-run` to see files, warnings and a proposed install command. Add `--json` for automation.
 - **Convert templates.** Select an HTML file or pass `--templates-only` for a directory. Nx workspaces default to template conversion only. The maintainer handles setup in those cases.
 - **Configure a project.** A standard directory migration can also update dependencies, Tailwind configuration and global styles. Use a [recoverable copy](SECURITY.md) and review all changes.

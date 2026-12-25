@@ -1,3 +1,7 @@
+import type { Element } from 'domhandler';
+import { type Breakpoint, classesWithBreakpoint, flexLayoutAttribute } from '../util/breakpoint';
+import type { DirectiveGroup } from '../util/flex-layout';
+import { addClasses } from '../util/html';
 import { isArbitraryValue, toTailwindValue } from '../util/tailwind';
 
 type GridDirective = 'gdColumns' | 'gdRows' | 'gdGap';
@@ -26,12 +30,20 @@ function gapClasses(value: string): string | undefined {
 }
 
 export function gridClasses(name: GridDirective, value: string) {
-  let classes;
-  if (name === 'gdGap') {
-    classes = gapClasses(value);
-  } else {
-    const tracks = trackList(value);
-    if (tracks) classes = `grid-${name === 'gdColumns' ? 'cols' : 'rows'}-[${tracks}]`;
+  if (name === 'gdGap') return gapClasses(value);
+
+  const tracks = trackList(value);
+  if (tracks) return `grid-${name === 'gdColumns' ? 'cols' : 'rows'}-[${tracks}]`;
+}
+
+export function convertGrid(element: Element, group: DirectiveGroup, breakpoint?: Breakpoint) {
+  for (const name of ['gdColumns', 'gdRows', 'gdGap'] as const) {
+    const value = group[name];
+    if (value === undefined) continue;
+
+    const classes = gridClasses(name, value);
+    if (!classes) continue;
+    addClasses(element, classesWithBreakpoint(classes, breakpoint));
+    delete element.attribs[flexLayoutAttribute(name, breakpoint)];
   }
-  return classes;
 }

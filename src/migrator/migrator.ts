@@ -30,23 +30,29 @@ export function migrate(input: string, options: MigrationOptions = {}) {
   const warnings: string[] = [];
   let templates = 0;
   let install: string | undefined;
+
   const templatesOnly =
     single || options.templatesOnly || !!lstatSync(resolve(root, 'nx.json'), { throwIfNoEntry: false });
   const setup = templatesOnly ? undefined : inspectTailwind(root);
   const files = single ? [basename(target)] : projectFiles(root, skipped);
+
   for (const file of files) {
     if (/\.html?$/i.test(file)) {
       templates++;
       const before = readOptional(root, file);
       if (before === undefined) throw new Error(`Missing template: ${file}`);
+
       const result = transformTemplate(before, setup?.prefix);
       for (const warning of result.warnings) warnings.push(`${file}: ${warning}`);
       if (before === result.html) skipped.push(file);
       else changes.push({ file, before, after: result.html });
-    } else if (!templatesOnly && /\.[cm]?[jt]s$/.test(file)) {
-      if (/@angular\/flex-layout|\b(?:fx|gd)[A-Z]\w*\b/.test(readOptional(root, file) ?? '')) {
-        warnings.push(`${file}: review Flex-Layout imports or inline templates manually.`);
-      }
+      continue;
+    }
+
+    if (templatesOnly || !/\.[cm]?[jt]s$/.test(file)) continue;
+    const source = readOptional(root, file) ?? '';
+    if (/@angular\/flex-layout|\b(?:fx|gd)[A-Z]\w*\b/.test(source)) {
+      warnings.push(`${file}: review Flex-Layout imports or inline templates manually.`);
     }
   }
 
@@ -55,9 +61,11 @@ export function migrate(input: string, options: MigrationOptions = {}) {
   } else if (!single && !options.templatesOnly) {
     warnings.push('Nx workspace: templates only. Configure Tailwind and dependencies manually.');
   }
+
   if (!options.dryRun) {
     applyChanges(root, changes, install ? () => runInstall(root, install) : undefined);
   }
+
   return {
     dryRun: !!options.dryRun,
     templates,

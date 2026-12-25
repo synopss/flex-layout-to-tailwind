@@ -19,6 +19,25 @@ export function readOptional(root: string, file: string): string | undefined {
   return readRegularFile(join(root, file))?.toString('utf8');
 }
 
+function rollback(root: string, undo: Change[]) {
+  const failures: string[] = [];
+  for (const { file, before, after } of undo.reverse()) {
+    try {
+      const path = join(root, file);
+      // An installer or editor may have changed the file since we wrote it.
+      if (!readRegularFile(path)?.equals(Buffer.from(after))) {
+        failures.push(`${file} changed or disappeared after migration`);
+        continue;
+      }
+      if (before === undefined) unlinkSync(path);
+      else writeFileSync(path, before);
+    } catch (err) {
+      failures.push(String(err));
+    }
+  }
+  return failures;
+}
+
 export function applyChanges(root: string, changes: Change[], install?: () => void) {
   const undo: Change[] = [];
   try {
@@ -26,6 +45,9 @@ export function applyChanges(root: string, changes: Change[], install?: () => vo
       const { file, before, after } = change;
       if (readOptional(root, file) !== before) throw new Error(`File changed during migration: ${file}`);
       const path = join(root, file);
+
+      // Record a new file only after exclusive creation succeeds. Existing
+      // files may already be truncated when a write fails.
       if (before === undefined) {
         writeFileSync(path, after, { flag: 'wx' });
         undo.push(change);
@@ -36,21 +58,7 @@ export function applyChanges(root: string, changes: Change[], install?: () => vo
     }
     install?.();
   } catch (error) {
-    const failures: string[] = [];
-    for (const { file, before, after } of undo.reverse()) {
-      try {
-        const path = join(root, file);
-        // An installer or editor may have changed the file since we wrote it.
-        if (!readRegularFile(path)?.equals(Buffer.from(after))) {
-          failures.push(`${file} changed or disappeared after migration`);
-          continue;
-        }
-        if (before === undefined) unlinkSync(path);
-        else writeFileSync(path, before);
-      } catch (err) {
-        failures.push(String(err));
-      }
-    }
+    const failures = rollback(root, undo);
     const result = failures.length ? `Rollback incomplete: ${failures.join(', ')}` : 'Rolled back migration edits.';
     throw new Error(`${error}. ${result}${install ? ' Inspect lockfiles and package manager side effects.' : ''}`);
   }

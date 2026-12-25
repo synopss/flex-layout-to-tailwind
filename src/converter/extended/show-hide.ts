@@ -1,9 +1,10 @@
 import type { Element } from 'domhandler';
 import { Breakpoint, classWithBreakpoint, flexLayoutAttribute } from '../../util/breakpoint';
-import { angularInput, type DirectiveGroup, groupDirectives } from '../../util/flex-layout';
+import { angularInput, unboundName, type DirectiveGroup, groupDirectives } from '../../util/flex-layout';
 import { addBinding, addClasses, decodedValue, layoutUtility, normalizedStyle } from '../../util/html';
-import { validateFxLayoutValue } from '../flex/layout/layout';
+import { parseLayout } from '../flex/layout/layout';
 import { isLiteral } from '../literals';
+import { utilityName } from '../../util/tailwind';
 
 const visibilityInput = /^(?:\[|bind-)?fx(?:Hide|Show)(?:\.|\]|$)/;
 const displayInputs = ['fxShow', 'fxHide', 'fxLayout', 'fxLayoutAlign', 'gdRows', 'gdColumns', 'gdGap'] as const;
@@ -18,8 +19,9 @@ export function originalDisplay(element: Element): string | undefined {
   if (
     (!style && !classes) ||
     !Object.entries(element.attribs).some(([key, value]) => visibilityInput.test(angularInput(key, value)))
-  )
+  ) {
     return;
+  }
   const declarations = normalizedStyle(style)
     .split(';')
     .filter(part => /^\s*display\s*:/i.test(part));
@@ -27,7 +29,7 @@ export function originalDisplay(element: Element): string | undefined {
   for (const token of decodedValue(classes).split(/\s+/)) {
     if (token.includes('[display:')) return 'manual';
     const normalized = layoutUtility(element, token);
-    const name = normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, '');
+    const name = utilityName(normalized);
     if (!displayUtility.test(name)) continue;
     if (mode || normalized !== name) return 'manual';
     mode = name;
@@ -39,16 +41,10 @@ export function originalDisplay(element: Element): string | undefined {
   return displayUtility.test(value) ? value : 'manual';
 }
 
-// Existing rules can win the cascade after Flex-Layout's inline styles are
-// removed. Only deduplicate a static utility when it matches the base layout.
-// Angular can remove even a matching utility through an individual binding.
-export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', visibility = false) {
-  const attrs = element.attribs;
-  const grid = family === 'grid';
-  const align = !grid && Object.keys(attrs).some(key => /^fxLayoutAlign(?:\.|$)/.test(key));
-  const base = validateFxLayoutValue((attrs.fxLayout ?? '').trim().replace(/\s+/g, ' '));
+function expectedLayout(attrs: Element['attribs'], grid: boolean) {
   const expected = new Set<string>();
   if (!grid && ('fxLayout' in attrs || 'fxLayoutAlign' in attrs)) {
+    const base = parseLayout((attrs.fxLayout ?? '').trim().replace(/\s+/g, ' '));
     expected.add(base.flex);
     expected.add(base.direction);
     if (base.wrap) expected.add(base.wrap);
@@ -61,13 +57,26 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
     }
   }
 
+  return expected;
+}
+
+// Existing rules can win the cascade after Flex-Layout's inline styles are
+// removed. Only deduplicate a static utility when it matches the base layout.
+// Angular can remove even a matching utility through an individual binding.
+export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', visibility = false) {
+  const attrs = element.attribs;
+  const grid = family === 'grid';
+  const align = !grid && Object.keys(attrs).some(key => /^fxLayoutAlign(?:\.|$)/.test(key));
+  const expected = expectedLayout(attrs, grid);
+
   function conflict(token: string, bound: boolean) {
     if (/\[display:/i.test(token)) return true;
     if (align && /\[(?:justify-content|align-(?:items|content)|place-(?:items|content)):/i.test(token)) return true;
-    if (grid ? /\[(?:grid[\w-]*|(?:row-|column-)?gap):/i.test(token) : /\[flex-(?:direction|flow|wrap):/i.test(token))
+    if (grid ? /\[(?:grid[\w-]*|(?:row-|column-)?gap):/i.test(token) : /\[flex-(?:direction|flow|wrap):/i.test(token)) {
       return true;
+    }
     const normalized = layoutUtility(element, token);
-    const name = normalized.slice(normalized.lastIndexOf(':') + 1).replace(/^!|!$/g, '');
+    const name = utilityName(normalized);
     if (align && /^(?:justify-(?!items-|self-)|items-|content-|place-(?:items|content)-)/.test(name)) return true;
     if (displayUtility.test(name)) {
       // Static visibility already restores a known display with !important.
@@ -80,7 +89,7 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
 
   return Object.entries(attrs).some(([key, value]) => {
     const input = angularInput(key, value);
-    const name = input.replace(/^(?:\[|bind-)|\]$/g, '');
+    const name = unboundName(input);
     if (input === 'class') {
       // Check quoted branches but leave an open-ended class list for review.
       const classes = decodedValue(value);
@@ -90,8 +99,9 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
     if (input === 'style') {
       const style = normalizedStyle(value);
       if (style.includes('{{') || (!visibility && /(?:^|;)\s*display\s*:/i.test(style))) return true;
-      if (align && /(?:^|;)\s*(?:justify-content|align-(?:items|content)|place-(?:items|content))\s*:/i.test(style))
+      if (align && /(?:^|;)\s*(?:justify-content|align-(?:items|content)|place-(?:items|content))\s*:/i.test(style)) {
         return true;
+      }
       return grid
         ? /(?:^|;)\s*(?:grid[\w-]*|(?:row-|column-)?gap)\s*:/i.test(style)
         : /(?:^|;)\s*flex-(?:direction|wrap|flow)\s*:/i.test(style);
@@ -100,8 +110,9 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
     if (input === name && !value.includes('{{')) return false;
     if (name.startsWith('class.')) return conflict(name.slice(6), true);
     if (/^(?:className|(?:attr\.)?(?:hidden|class|style)|style\.display)$/.test(name)) return true;
-    if (align && /^style\.(?:justify-?content|align-?(?:items|content)|place-?(?:items|content))$/i.test(name))
+    if (align && /^style\.(?:justify-?content|align-?(?:items|content)|place-?(?:items|content))$/i.test(name)) {
       return true;
+    }
     return grid
       ? /^style\.(?:grid|gap|(?:row|column)-?gap)/i.test(name)
       : /^style\.flex-?(?:direction|wrap|flow)$/i.test(name);
@@ -120,6 +131,7 @@ export function needsManualDisplay(element: Element): boolean {
   // attributes can still migrate when that particular group is preserved.
   if (grid && !inline && hasLayoutConflict(element, 'grid', !!inputs.length)) return true;
   if (!inputs.length) return false;
+
   const dynamic = inputs.some(([name, value]) => !name.startsWith('fx') || value.includes('{{'));
   // Avoid replacing just one of two inputs that control display.
   if (dynamic) {
@@ -130,7 +142,7 @@ export function needsManualDisplay(element: Element): boolean {
   return (
     originalDisplay(element) === 'manual' ||
     attrs.some(([key, value]) => {
-      const name = key.replace(/^(?:\[|bind-)|\]$/g, '');
+      const name = unboundName(key);
       const bound = key !== name || value.includes('{{');
       if (/^(?:fxLayout|gd(?:Rows|Columns|Gap))/.test(name)) return (bound && !dynamic) || /\binline\b/i.test(value);
       if (/^(?:hidden|ngClass|ngStyle)(?:\.|$)/.test(name)) return true;
@@ -151,15 +163,26 @@ export function convertBoundVisibility(element: Element): void {
   }
   if (!binding || originalDisplay(element)) return;
   const { key, show, expression } = binding;
-  if (!/^!{0,2}[\w$]+(?:\??\.[\w$]+|\(\))*(?:\s*(?:===?|!==?|[<>]=?)\s*(?:[\w$]+|'[^']*'|"[^"]*"))?$/.test(expression))
+  if (
+    !/^!{0,2}[\w$]+(?:\??\.[\w$]+|\(\))*(?:\s*(?:===?|!==?|[<>]=?)\s*(?:[\w$]+|'[^']*'|"[^"]*"))?$/.test(expression)
+  ) {
     return;
-  // A property may contain the string 'false' or the empty string. Preserve
-  // Flex-Layout's coercion while evaluating each expression only once.
-  const predicate = expression.startsWith('!') || /[=<>]/.test(expression);
-  const falsy = `[false, 0, 'false', null, undefined].includes(${expression})`;
-  const hidden = predicate ? (show ? `!(${expression})` : expression) : show ? falsy : '!' + falsy;
-  addBinding(element, '[class.hidden]', hidden);
+  }
+
+  addBinding(element, '[class.hidden]', hiddenExpression(expression, show));
   delete element.attribs[key];
+}
+
+function hiddenExpression(expression: string, show: boolean) {
+  // Boolean expressions only need negation for fxShow.
+  if (expression.startsWith('!') || /[=<>]/.test(expression)) {
+    return show ? `!(${expression})` : expression;
+  }
+
+  // A property may contain the string 'false' or the empty string. Preserve
+  // Flex-Layout's coercion while evaluating the expression only once.
+  const falsy = `[false, 0, 'false', null, undefined].includes(${expression})`;
+  return show ? falsy : '!' + falsy;
 }
 
 function visibility(group: DirectiveGroup) {
@@ -169,7 +192,7 @@ function visibility(group: DirectiveGroup) {
 
 function display(group: DirectiveGroup) {
   if (group.fxLayout !== undefined) {
-    return validateFxLayoutValue(group.fxLayout).flex;
+    return parseLayout(group.fxLayout).flex;
   }
   if (group.gdColumns !== undefined || group.gdRows !== undefined || group.gdGap !== undefined) return 'grid';
   if (group.fxLayoutAlign !== undefined) return 'flex';
@@ -187,14 +210,17 @@ export function convertDisplay(
   const visible = visibility(group);
   const current = display(group);
   if (!current && visible === undefined) return;
-  const hidden = (visible ?? visibility(base)) === false;
+  const baseDisplay = display(base);
+  const baseVisible = visibility(base);
+  const hidden = (visible ?? baseVisible) === false;
   const mode =
-    group.fxLayout === undefined && current === 'flex' && display(base) === 'inline-flex'
+    group.fxLayout === undefined && current === 'flex' && baseDisplay === 'inline-flex'
       ? 'inline-flex'
-      : current ?? display(base) ?? previousDisplay ?? '[display:revert]';
+      : current ?? baseDisplay ?? previousDisplay ?? '[display:revert]';
+
   // A normal utility cannot override an inline declaration. When showing,
   // keep the existing display unless a base hide or layout needs overriding.
-  if (!previousDisplay || hidden || current || display(base) || visibility(base) === false) {
+  if (!previousDisplay || hidden || current || baseDisplay || baseVisible === false) {
     const token = (previousDisplay ? '!' : '') + (hidden ? 'hidden' : mode);
     addClasses(element, classWithBreakpoint(token, breakpoint));
   }

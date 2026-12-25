@@ -44,7 +44,7 @@ for (const expected of [
   if (!names.includes(expected)) errors.push(`Missing package file: ${expected}`);
 }
 for (const name of names) {
-  if (/^(tests|playground|\.agents)\/|\.(spec|test)\./.test(name)) errors.push(`Unexpected package file: ${name}`);
+  if (/^(tests|\.agents)\/|\.(spec|test)\./.test(name)) errors.push(`Unexpected package file: ${name}`);
 }
 console.log(`Package: ${names.length} files, ${size} bytes compressed.`);
 if (errors.length) throw new Error(errors.join('\n'));

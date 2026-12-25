@@ -6,26 +6,26 @@ export const TAILWIND_LAYOUT_VALUES = ['flex-row', 'flex-col', 'flex-row-reverse
 export const TAILWIND_COLUMN_VALUES = ['flex-col', 'flex-col-reverse'];
 
 export function isArbitraryValue(value: string): boolean {
-  return !!RegExp(/^\d+(\.\d+)?(px|em|rem|%|vw|vh|vmin|vmax)$/).exec(value);
+  return /^\d+(\.\d+)?(px|em|rem|%|vw|vh|vmin|vmax)$/.test(value);
 }
 
 export function toTailwindValue(value: string): string {
   if (value === '0') return '0';
-  if (!isArbitraryValue(value)) {
-    return '';
-  }
+  if (!isArbitraryValue(value)) return '';
 
   if (value.endsWith('px')) {
-    const numberValue = parseFloat(value);
-    const possibleTailwindNumber = numberValue / 4;
+    const pixels = parseFloat(value);
+    if (pixels === 1) return 'px';
 
-    if (TAILWIND_DEFAULT_SPACING_VALUES.includes(possibleTailwindNumber)) {
-      return `${numberValue / 4}`;
-    }
-    if (numberValue === 1) {
-      return `px`;
-    }
+    const spacing = pixels / 4;
+    if (TAILWIND_DEFAULT_SPACING_VALUES.includes(spacing)) return String(spacing);
   }
 
   return `[${value}]`;
+}
+
+// For simple layout tokens, compare the utility without its breakpoint
+// or either Tailwind version's important modifier.
+export function utilityName(token: string): string {
+  return token.slice(token.lastIndexOf(':') + 1).replace(/^!|!$/g, '');
 }

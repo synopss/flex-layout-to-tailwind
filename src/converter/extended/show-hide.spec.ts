@@ -1,4 +1,4 @@
-import { expectValidConversion } from '../../util/test-util';
+import { expectDivClasses } from '../../util/test-util';
 import { transformTemplate } from '../transform';
 
 describe('display conflicts without a sizing child', () => {
@@ -90,36 +90,17 @@ describe('fxShow and fxHide directive migration', () => {
     expect(transformTemplate(result.html)).toEqual(result);
   });
 
-  it('should convert fxShow with no value', () => {
-    expectValidConversion(`<div fxShow></div>`, '[display:revert]');
-  });
-
-  it('should convert fxShow with empty value', () => {
-    expectValidConversion(`<div fxShow=""></div>`, '[display:revert]');
-  });
-
-  it('should convert fxHide with no value', () => {
-    expectValidConversion(`<div fxHide></div>`, 'hidden');
-  });
-
-  it('should convert fxHide with empty value', () => {
-    expectValidConversion(`<div fxHide=""></div>`, 'hidden');
-  });
-
-  it('should convert fxShow="false"', () => {
-    expectValidConversion(`<div fxShow="false"></div>`, 'hidden');
-  });
-
-  it('should convert fxHide="false"', () => {
-    expectValidConversion(`<div fxHide="false"></div>`, '[display:revert]');
-  });
-
-  it('should convert fxShow with breakpoint', () => {
-    expectValidConversion(`<div fxShow.xs></div>`, 'xs:[display:revert]');
-  });
-
-  it('should convert fxHide with breakpoint', () => {
-    expectValidConversion(`<div fxHide.xs></div>`, 'xs:hidden');
+  it.each([
+    ['fxShow', '[display:revert]'],
+    ['fxShow=""', '[display:revert]'],
+    ['fxHide', 'hidden'],
+    ['fxHide=""', 'hidden'],
+    ['fxShow="false"', 'hidden'],
+    ['fxHide="false"', '[display:revert]'],
+    ['fxShow.xs', 'xs:[display:revert]'],
+    ['fxHide.xs', 'xs:hidden'],
+  ])('converts %s to %s', (attributes, classes) => {
+    expectDivClasses(attributes, classes);
   });
 });
 

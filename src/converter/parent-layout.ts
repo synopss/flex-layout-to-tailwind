@@ -3,6 +3,7 @@ import { displayUtility } from './extended/show-hide';
 import { angularInput } from '../util/flex-layout';
 import { SCREEN_ALIASES } from '../util/breakpoint';
 import { addClasses, decodedValue, layoutUtility, normalizedStyle, renderedParent } from '../util/html';
+import { utilityName } from '../util/tailwind';
 
 const owner = /^(?:\[|bind-)?fxFlex(?:Offset)?(?:\.([\w-]+))?\]?$/;
 const layout = /^(?:\[|bind-)?fxLayout(?:Align)?(?:\.|\]|$)/;
@@ -28,16 +29,18 @@ function displayMode(parent: Element, attrs: Element['attribs'], names: string[]
         name,
       ),
     )
-  )
+  ) {
     return 'manual';
+  }
   const classes = decodedValue(attrs.class ?? '');
   const style = normalizedStyle(attrs.style ?? '');
   if (
     classes.includes('{{') ||
     style.includes('{{') ||
     /(?:^|;)\s*(?:display|flex-flow|flex-direction|flex-wrap)\s*:/i.test(style)
-  )
+  ) {
     return 'manual';
+  }
   const directions = new Set<string>();
   const wraps = new Set<string>();
   let display = explicit ? 'explicit' : 'implicit';
@@ -51,14 +54,11 @@ function displayMode(parent: Element, attrs: Element['attribs'], names: string[]
     // With no layout directive, the child writes display:flex inline even
     // when an inline-flex class would otherwise shrink the parent to fit.
     if (name === 'flex' || (explicit && name === 'inline-flex')) display = 'explicit';
-    else if (
-      token.includes('[display:') ||
-      displayUtility.test(name.slice(name.lastIndexOf(':') + 1).replace(/^!|!$/g, ''))
-    )
-      return 'manual';
+    else if (token.includes('[display:') || displayUtility.test(utilityName(name))) return 'manual';
   }
-  if (directions.size > 1 || wraps.size > 1 || [...directions, ...wraps].some(token => /[:!]/.test(token)))
+  if (directions.size > 1 || wraps.size > 1 || [...directions, ...wraps].some(token => /[:!]/.test(token))) {
     return 'manual';
+  }
   return display;
 }
 
@@ -76,44 +76,63 @@ function conditional(item: Element, parent: Element, checked: Set<Element>) {
   return false;
 }
 
-// Traverse from the leaves up so an unresolved child can keep its parent
-// layout, including when that parent is itself a flex item. A surviving
-// FlexDirective can otherwise freeze a responsive CSS direction inline.
-export function reconcileParents(elements: Element[], originals: Element['attribs'][]) {
+// Read dependencies from the original tags before deciding which edits to keep.
+function collectDependencies(elements: Element[], originals: Element['attribs'][]) {
   const children = new Map<Element, Dependency[]>();
   const gapChildren = new Map<Element, Set<Element>>();
   const preserve = new Set<Element>();
-  const checked = new Set<Element>();
-  for (let index = elements.length - 1; index >= 0; index--) {
-    const element = elements[index];
+
+  for (const [index, element] of elements.entries()) {
     const attrs = originals[index];
     for (const [key, value] of Object.entries(attrs)) {
       const name = angularInput(key, value);
-      // An outlet may render a different template at runtime. Keep its host
-      // layout and the top-level dependencies of detached templates intact.
-      if (outlet.test(name) || (name === '*ngIf' && /\b(?:then|else)\s+/.test(value))) {
-        const host = renderedParent(element);
-        if (host) preserve.add(host);
-      }
-      if (gapChild.test(name)) {
-        const parent = renderedParent(element);
-        if (parent) {
-          const siblings = gapChildren.get(parent) ?? new Set<Element>();
-          siblings.add(element);
-          gapChildren.set(parent, siblings);
-        }
-      }
+      const isOutlet = outlet.test(name) || (name === '*ngIf' && /\b(?:then|else)\s+/.test(value));
+      const affectsGap = gapChild.test(name);
       const match = owner.exec(name);
-      if (!match) continue;
+      if (!isOutlet && !affectsGap && !match) continue;
+
       const parent = renderedParent(element);
       if (!parent) continue;
+
+      // An outlet may render a different template at runtime.
+      if (isOutlet) preserve.add(parent);
+      if (affectsGap) {
+        const siblings = gapChildren.get(parent) ?? new Set<Element>();
+        siblings.add(element);
+        gapChildren.set(parent, siblings);
+      }
+
+      if (!match) continue;
       const items = children.get(parent) ?? [];
       items.push({ item: element, key, breakpoint: match[1] });
       children.set(parent, items);
     }
+  }
+  return { children, gapChildren, preserve };
+}
 
+function lacksResponsiveLayout(attrs: Element['attribs'], breakpoint?: string) {
+  if (!breakpoint) return false;
+  return Object.values(SCREEN_ALIASES).some(
+    (aliases: readonly string[]) =>
+      aliases.includes(breakpoint) &&
+      !aliases.some(alias => `fxLayout.${alias}` in attrs || `fxLayoutAlign.${alias}` in attrs),
+  );
+}
+
+// Traverse from the leaves up so an unresolved child can keep its parent
+// layout, including when that parent is itself a flex item. A surviving
+// FlexDirective can otherwise freeze a responsive CSS direction inline.
+export function reconcileParents(elements: Element[], originals: Element['attribs'][]) {
+  const { children, gapChildren, preserve } = collectDependencies(elements, originals);
+  const checked = new Set<Element>();
+
+  for (let index = elements.length - 1; index >= 0; index--) {
+    const element = elements[index];
+    const attrs = originals[index];
     const items = children.get(element);
     if (!items) continue;
+
     const names = inputs(attrs);
     const converted = items.filter(({ item, key }) => !preserve.has(item) && !(key in item.attribs));
     if (
@@ -123,6 +142,7 @@ export function reconcileParents(elements: Element[], originals: Element['attrib
       preserve.add(element);
       continue;
     }
+
     const mode = displayMode(element, attrs, names);
     if (mode === 'explicit') continue;
     if (mode === 'manual' || items.some(({ item }) => conditional(item, element, checked))) {
@@ -133,19 +153,12 @@ export function reconcileParents(elements: Element[], originals: Element['attrib
       addClasses(element, 'flex');
       continue;
     }
+
     // A responsive child can leave inline display:flex in place even after
     // its breakpoint stops matching. A variant alone cannot express this.
-    if (
-      converted.some(({ breakpoint }) =>
-        Object.values(SCREEN_ALIASES).some(
-          (aliases: readonly string[]) =>
-            breakpoint &&
-            aliases.includes(breakpoint) &&
-            !aliases.some(alias => `fxLayout.${alias}` in attrs || `fxLayoutAlign.${alias}` in attrs),
-        ),
-      )
-    )
+    if (converted.some(({ breakpoint }) => lacksResponsiveLayout(attrs, breakpoint))) {
       preserve.add(element);
+    }
   }
 
   // Walk top-down so restored layouts also keep their dependent children.

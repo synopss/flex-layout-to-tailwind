@@ -32,13 +32,22 @@ export async function handleArguments(options: MigrationOptions & { input?: stri
     console.log(JSON.stringify(report, null, 2));
     return;
   }
+  printReport(report, options.debug);
+}
+
+function printReport(report: ReturnType<typeof migrate>, debug = false) {
   const { dryRun, changes, templates, warnings, install, skipped } = report;
-  const heading = terminalText(dryRun ? 'cyan' : 'green', dryRun ? 'Dry run:' : 'Migration:');
+  const heading = dryRun ? terminalText('cyan', 'Dry run:') : terminalText('green', 'Migration:');
+
   console.log(
     `${heading} ${templates} templates scanned, ${changes.length} files ${dryRun ? 'would change' : 'changed'}.`,
   );
   for (const file of changes) console.log(`  ${terminalText('bold', file)}`);
-  if (options.debug) for (const file of skipped) console.log(`${terminalText('dim', 'Skipped:')} ${file}`);
+
+  if (debug) {
+    for (const file of skipped) console.log(`${terminalText('dim', 'Skipped:')} ${file}`);
+  }
+
   if (install) console.log(`${dryRun ? 'Would run' : 'Ran'}: ${terminalText('bold', install)}`);
   for (const warning of warnings) console.warn(`${terminalText('yellow', 'Review:', process.stderr)} ${warning}`);
 }

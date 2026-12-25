@@ -133,3 +133,8 @@ export function layoutUtility(element: Element, token: string): string {
   if (!token.startsWith(prefix, start)) return '';
   return token.slice(0, start) + token.slice(start + prefix.length);
 }
+
+// A Tailwind 3 arbitrary property can apply even without the project prefix.
+export function conflictUtility(element: Element, token: string): string {
+  return layoutUtility(element, token) || (utility(element, token) === token ? token : '');
+}

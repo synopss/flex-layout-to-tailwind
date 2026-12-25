@@ -9,6 +9,7 @@ import tailwindcss from 'tailwindcss';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { launchBrowser } from './browser';
+import { measureCards, measureMixed, measureResponsive } from './measurements';
 
 declare const fixture: typeof import('./render');
 const original = ['cards.html', 'responsive.html']
@@ -83,75 +84,6 @@ async function render(legacy: boolean, mixed?: string, width = 375) {
   return page;
 }
 
-function measure(page: Page) {
-  return page.locator('section > div').evaluateAll(cards =>
-    cards.map(card => {
-      const { x, y, width, height } = card.getBoundingClientRect();
-      return { x, y, width, height, text: card.textContent, title: card.getAttribute('title') };
-    }),
-  );
-}
-
-function measureResponsive(page: Page) {
-  return page.evaluate(() => {
-    const style = (id: string) => getComputedStyle(document.getElementById(id)!);
-    const shown = style('shown-layout');
-    const overlap = style('overlap');
-    const nested = style('nested');
-    const offset = style('offset');
-    const gap = style('gap');
-    const children = (id: string) =>
-      Array.from(document.getElementById(id)!.children, child => child.getBoundingClientRect());
-    const [first, second] = children('gap');
-    const [start, offsetChild] = children('gap-offset');
-    const [right, left] = children('gap-reverse');
-    const [a, b] = children('hidden-gap');
-    const [last, firstInOrder] = children('ordered-gap');
-    const [leftCard, rightCard] = children('conditional-gap');
-    const [firstLine, secondLine] = children('wrapped-gap');
-    const column = gap.flexDirection === 'column';
-    return {
-      hiddenDisplay: style('hidden-layout').display,
-      shownDisplay: shown.display,
-      shownDirection: shown.display === 'none' ? null : shown.flexDirection,
-      overlap: { display: overlap.display, direction: overlap.flexDirection },
-      nested: { display: nested.display, direction: nested.flexDirection, justify: nested.justifyContent },
-      offset: { top: offset.marginTop, left: offset.marginLeft },
-      hiddenGap: b.left - a.right,
-      orderedGap: last.left - firstInOrder.right,
-      inlineStyle: style('inline-style').display,
-      inlineRestore: style('inline-restore').display,
-      falseText: style('false-text').display,
-      emptyText: style('empty-text').display,
-      boundHide: style('bound-hide').display,
-      boundGrid: style('bound-grid').display,
-      implicitWidths: children('implicit-row').map(rect => rect.width),
-      conditionalDisplay: style('conditional').display,
-      conditionalGap: rightCard.left - leftCard.right,
-      wrappedGap: secondLine.top - firstLine.top,
-      gridPadding: Array.from(document.querySelectorAll('#grid-gap > i'), item => {
-        const { paddingRight, paddingBottom } = getComputedStyle(item);
-        return [paddingRight, paddingBottom];
-      }),
-      gridDisplays: [style('space-grid').display, style('entity-grid').display],
-      item: [style('bound-item').flexGrow, style('bound-item').flexShrink, style('bound-item').maxWidth],
-      length: [style('bound-length').minWidth, style('bound-length').maxWidth],
-      gapWithOffset: offsetChild.left - start.right,
-      reversedGap: right.left - left.right,
-      wrapping: { wrap: style('wrapping').flexWrap, height: style('wrapping').height },
-      inlineDisplay: style('shown-inline').display,
-      columnSizes: children('column-sizes').map(rect => rect.height),
-      fixedSizes: children('fixed-sizes').map(rect => rect.width),
-      responsiveSizes: children('responsive-sizes').map(rect => rect.width),
-      gap: {
-        direction: gap.flexDirection,
-        x: second.left - (column ? first.left : first.right),
-        y: second.top - (column ? first.bottom : first.top),
-      },
-    };
-  });
-}
-
 test.for([375, 599, 600, 768, 959, 960, 1024, 1279, 1280, 1440])(
   'matches Angular Flex-Layout at %ipx',
   { timeout: 30000 },
@@ -168,23 +100,24 @@ test.for([375, 599, 600, 768, 959, 960, 1024, 1279, 1280, 1440])(
     await Promise.all([before.setViewportSize(viewport), after.setViewportSize(viewport)]);
 
     // Let Angular process matchMedia updates. Also ensure the reference directives really ran.
-    const column = width < 600 || (width >= 960 && width < 1280);
+    const xs = width < 600;
+    const column = xs || (width >= 960 && width < 1280);
     const gap = width >= 600 && width < 960 ? 24 : 16;
     await expect
-      .poll(() => measure(before), { timeout: 5000 })
+      .poll(() => measureCards(before), { timeout: 5000 })
       .toMatchObject([
         { x: 0, y: 0, text: 'First', title: 'First' },
         { x: column ? 0 : 110 + gap, y: column ? 40 + gap : 0 },
       ]);
-    expect(await measure(after)).toEqual(await measure(before));
-    const xs = width < 600;
+    expect(await measureCards(after)).toEqual(await measureCards(before));
+
     await expect
       .poll(() => measureResponsive(before), { timeout: 5000 })
       .toEqual({
         hiddenDisplay: 'none',
         shownDisplay: xs ? 'flex' : 'none',
         shownDirection: xs ? 'column' : null,
-        overlap: { display: 'flex', direction: xs || (width >= 960 && width < 1280) ? 'row' : 'column' },
+        overlap: { display: 'flex', direction: column ? 'row' : 'column' },
         nested: { display: 'flex', direction: 'row', justify: 'center' },
         offset: { top: xs ? '8px' : '0px', left: '0px' },
         hiddenGap: 32,
@@ -257,46 +190,6 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
   t.onTestFinished(async () => {
     await Promise.all(pages.map(page => page.close()));
   });
-  const read = (page: Page) =>
-    page.evaluate(() => {
-      const byId = (id: string) => document.getElementById(id)!;
-      const style = (id: string) => getComputedStyle(byId(id));
-      const gap = (id: string) => {
-        const [a, b] = Array.from(byId(id).children, child => child.getBoundingClientRect());
-        return b.left - a.right;
-      };
-      const [a, b] = byId('trailing').children;
-      const text = document.createRange();
-      text.selectNodeContents(byId('text-gap').childNodes[1]);
-      const textEnd = text.getBoundingClientRect().right;
-      const [first, second] = byId('contents-gap').querySelectorAll('b');
-      return {
-        hide: getComputedStyle(byId('toggle-hide').children[0]).marginRight,
-        show: getComputedStyle(byId('toggle-show').children[0]).marginRight,
-        template: style('template').flexDirection,
-        count: byId('template').childElementCount,
-        implicit: style('responsive-parent').display,
-        containerDisplay: style('container-display').display,
-        spanDisplay: style('replace-class').display,
-        direction: style('direction').flexDirection,
-        lineOffset: b.getBoundingClientRect().top - a.getBoundingClientRect().top,
-        comment: gap('comment'),
-        combined: gap('combined'),
-        margin: gap('margin'),
-        mixed: style('mixed-alias').flexDirection,
-        order: style('replace-order').order,
-        afterText: byId('text-gap').children[1].getBoundingClientRect().left - textEnd,
-        withinContents: second.getBoundingClientRect().left - first.getBoundingClientRect().right,
-        fillMargin: style('fill-margin').marginLeft,
-        runtimeOrder: style('runtime-order').order,
-        implicitInline: style('implicit-inline').display,
-        explicitInline: style('explicit-inline').display,
-        trailingSpace:
-          byId('positioned').getBoundingClientRect().right -
-          byId('positioned').children[0].getBoundingClientRect().right,
-        independent: style('independent').flexDirection,
-      };
-    });
 
   // Toggle without changing width first. A media update can otherwise
   // recalculate margins and hide a missing visibility notification.
@@ -334,6 +227,6 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
       trailingSpace: 8,
       independent: 'column',
     };
-    for (const page of pages) await expect.poll(() => read(page), { timeout: 5000 }).toEqual(expected);
+    for (const page of pages) await expect.poll(() => measureMixed(page), { timeout: 5000 }).toEqual(expected);
   }
 });

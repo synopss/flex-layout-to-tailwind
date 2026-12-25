@@ -1,4 +1,3 @@
-import classNames from 'classnames';
 import type { FlexLayoutAttribute } from './flex-layout';
 
 export const FLEX_LAYOUT_BREAKPOINTS = [
@@ -20,19 +19,15 @@ export const FLEX_LAYOUT_BREAKPOINTS = [
 export type Breakpoint = (typeof FLEX_LAYOUT_BREAKPOINTS)[number];
 
 export function classWithBreakpoint(className: string, breakpoint: Breakpoint | undefined): string {
-  if (!className) {
-    return '';
-  }
-
-  return breakpoint ? `${breakpoint}:${className}` : className;
+  return breakpoint && className ? `${breakpoint}:${className}` : className;
 }
 
 export function classesWithBreakpoint(classes: string, breakpoint: Breakpoint | undefined): string {
-  return classNames(
-    classes.split(' ').map(classeName => {
-      return classWithBreakpoint(classeName, breakpoint);
-    }),
-  );
+  return classes
+    .split(' ')
+    .filter(Boolean)
+    .map(token => classWithBreakpoint(token, breakpoint))
+    .join(' ');
 }
 
 export function flexLayoutAttribute(attribute: FlexLayoutAttribute, breakpoint: Breakpoint | undefined) {

@@ -1,7 +1,7 @@
 import type { Element } from 'domhandler';
-import { angularInput, type DirectiveGroups } from '../util/flex-layout';
-import { decodedValue, hasProjectedClasses, layoutUtility, normalizedStyle, utility } from '../util/html';
-import { hasSpacingConflict } from './flex/layout-gap/layout-gap';
+import { angularInput, unboundName, type DirectiveGroups } from '../util/flex-layout';
+import { decodedValue, hasProjectedClasses, conflictUtility, normalizedStyle } from '../util/html';
+import { hasSpacingConflict } from './flex/layout-gap/spacing-conflicts';
 
 // Flex-Layout writes inline properties. Existing styles can win again when
 // those properties move to a utility. Keep all aliases of the affected input.
@@ -21,7 +21,7 @@ function conflicts(element: Element, rule: (typeof rules)[keyof typeof rules]) {
   return Object.entries(element.attribs).some(([key, value]) => {
     if (key === '[class]' && hasProjectedClasses(element)) return false;
     const input = angularInput(key, value);
-    const name = input.replace(/^(?:\[|bind-)|\]$/g, '');
+    const name = unboundName(input);
     if (input === 'style') {
       return (
         value.includes('{{') ||
@@ -43,25 +43,21 @@ function conflicts(element: Element, rule: (typeof rules)[keyof typeof rules]) {
       if (input !== name && !/^\s*(?:'[^'\\]*'|"[^"\\]*")\s*$/.test(classes)) return true;
     }
     const tokens = name.startsWith('class.') ? [name.slice(6)] : classes.split(/[\s'"`]+/);
-    return tokens.some(token =>
-      rule.token.test(layoutUtility(element, token) || (utility(element, token) === token ? token : '')),
-    );
+    return tokens.some(token => rule.token.test(conflictUtility(element, token)));
   });
 }
 
 export function preserveStyleConflicts(element: Element, groups: DirectiveGroups) {
   if (!groups.size) return;
+  const names = Object.entries(element.attribs).map(([key, value]) => angularInput(key, value));
+
   // Unlike Angular's [class] map, these replace the entire class attribute.
-  if (
-    Object.entries(element.attribs).some(([key, value]) =>
-      /^(?:\[|bind-)(?:className|attr\.class)\]?$/.test(angularInput(key, value)),
-    )
-  ) {
+  if (names.some(name => /^(?:\[|bind-)(?:className|attr\.class)\]?$/.test(name))) {
     groups.clear();
     return;
   }
+
   const all = [...groups.values()];
-  const names = Object.entries(element.attribs).map(([key, value]) => angularInput(key, value));
   const fill = names.some(name => /^(?:\[|bind-)?(?:fxFill|fxFlexFill)\]?$/.test(name));
   if (all.some(group => group.fxFlexOffset !== undefined) && (fill || hasSpacingConflict(element, 'margin'))) {
     for (const group of all) delete group.fxFlexOffset;

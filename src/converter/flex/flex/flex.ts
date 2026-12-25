@@ -12,16 +12,34 @@ function factor(name: 'grow' | 'shrink', value: number) {
   return value === 0 ? `${name}-0` : `${name}-[${value}]`;
 }
 
+function flexValues(value: string, group: DirectiveGroup) {
+  // A three-part shorthand overrides separate grow and shrink directives.
+  const parts = value.split(' ');
+  const explicit = parts.length === 3;
+  const grow = Number(explicit ? parts[0] : group.fxGrow ?? 1);
+  const shrink = Number(explicit ? parts[1] : group.fxShrink ?? 1);
+  const basis = parts[2] ?? value;
+
+  switch (basis) {
+    case 'none':
+      return { grow: 0, shrink: 0, basis: 'auto' };
+    case 'initial':
+    case 'nogrow':
+      return { grow: 0, shrink, basis: 'auto' };
+    case 'noshrink':
+      return { grow, shrink: 0, basis: 'auto' };
+    case 'grow':
+      return { grow, shrink, basis: '100%' };
+    default:
+      return { grow, shrink, basis: /\d$/.test(basis) ? basis + '%' : basis };
+  }
+}
+
 function size(value: string, group: DirectiveGroup, layout: ParentLayout): Size {
   const axis = TAILWIND_COLUMN_VALUES.includes(layout.direction ?? '') ? 'h' : 'w';
-  const parts = value.split(' ');
-  let grow = Number(parts.length === 3 ? parts[0] : group.fxGrow ?? 1);
-  let shrink = Number(parts.length === 3 ? parts[1] : group.fxShrink ?? 1);
-  let basis = parts[2] ?? value;
-  if (basis === 'initial' || basis === 'nogrow' || basis === 'none') grow = 0;
-  if (basis === 'noshrink' || basis === 'none') shrink = 0;
-  if (['initial', 'nogrow', 'noshrink', 'none'].includes(basis)) basis = 'auto';
+  const { grow, shrink, basis } = flexValues(value, group);
   const factors = `${factor('grow', grow)} ${factor('shrink', shrink)}`;
+
   if (basis === 'auto') {
     if (grow === 1 && shrink === 1) return { axis, flex: 'flex-auto' };
     if (grow === 0 && shrink === 1) return { axis, flex: 'flex-initial' };
@@ -29,8 +47,6 @@ function size(value: string, group: DirectiveGroup, layout: ParentLayout): Size 
     return { axis, flex: `${factors} basis-auto` };
   }
 
-  if (basis === 'grow') basis = '100%';
-  if (/\d$/.test(basis)) basis += '%';
   if (!basis || basis === '0%' || basis === '0px') {
     const shorthand = grow === 1 && shrink === 1 && (basis || (!group.fxGrow && !group.fxShrink));
     return { axis, flex: shorthand ? 'flex-1' : `${factors} basis-0` };
@@ -55,15 +71,19 @@ export function convertFxFlexToTailwind(
 ): void {
   const value = group.fxFlex ?? base.fxFlex;
   if (value === undefined || (group.fxFlex === undefined && !layouts.has(breakpoint))) return;
+
   const parent = layouts.get(undefined) ?? {};
   const initial = breakpoint && base.fxFlex !== undefined ? size(base.fxFlex, base, parent) : undefined;
   const active = size(value, { ...base, ...group }, { ...parent, ...layouts.get(breakpoint) });
   const classes = [active.flex];
+
+  // Clear constraints from the base layout before setting the new axis.
   if (initial?.min && (!active.min || initial.axis !== active.axis)) classes.push(`min-${initial.axis}-[auto]`);
   if (initial?.max && (!active.max || initial.axis !== active.axis)) classes.push(`max-${initial.axis}-none`);
   if (active.min) classes.push(`min-${active.axis}-[${active.min}]`);
   if (active.max) classes.push(`max-${active.axis}-[${active.max}]`);
   if ((active.min || active.max) && !initial?.min && !initial?.max) classes.push('box-border');
+
   addClasses(element, classesWithBreakpoint(classes.join(' '), breakpoint));
   for (const name of ['fxFlex', 'fxGrow', 'fxShrink'] as const) {
     delete element.attribs[flexLayoutAttribute(name, breakpoint)];

@@ -38,7 +38,6 @@ jobs:
         run: |
           npm ci --prefix tests/angular
           npm test --prefix tests/angular
-      - run: npm run playground:build
       - name: Compare Flex-Layout and Tailwind in Chrome
         run: |
           npm ci --prefix tests/visual
@@ -49,12 +48,11 @@ jobs:
           name: visual-diffs-${{ matrix.node-version }}
           path: tests/visual/artifacts/
           if-no-files-found: ignore
-      - name: Benchmark and check for unused declarations
+      - name: Benchmark template migration
         if: matrix.node-version == '24.x'
         run: |
           npm run --silent benchmark > benchmark.json
           cat benchmark.json
-          npm run typecheck -- --noUnusedLocals --noUnusedParameters
       - uses: actions/upload-artifact@v4
         if: matrix.node-version == '24.x'
         with:

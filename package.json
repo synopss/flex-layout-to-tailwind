@@ -13,8 +13,6 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.build.json",
-    "playground": "vite playground",
-    "playground:build": "tsc --noEmit -p playground/tsconfig.json && vite build playground",
     "test:visual": "npm test --prefix tests/visual",
     "benchmark": "ts-node scripts/benchmark.ts",
     "review": "ts-node scripts/review.ts",
@@ -26,7 +24,7 @@
     "verify": "npm run typecheck && npm run lint && npm test",
     "test:watch": "vitest --project unit",
     "test:coverage": "vitest run --project unit --coverage",
-    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.test.ts\" \"scripts/**/*.ts\" \"playground/*.ts\"",
+    "lint": "eslint \"src/**/*.ts\" \"tests/**/*.ts\" \"scripts/**/*.ts\"",
     "lint:fix": "npm run lint -- --fix",
     "prettier": "prettier --check src/**/*.{js,ts,json}",
     "prettier:write": "prettier --write src/**/*.{js,ts,json}"
@@ -50,7 +48,6 @@
   },
   "homepage": "https://github.com/synopss/flex-layout-to-tailwind#readme",
   "dependencies": {
-    "classnames": "^2.3.2",
     "commander": "^11.0.0",
     "domhandler": "^6.0.0",
     "htmlparser2": "^12.0.0",

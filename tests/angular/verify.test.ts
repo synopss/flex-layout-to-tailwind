@@ -4,24 +4,40 @@ import { join, resolve } from 'node:path';
 import compiler from '@angular/compiler-cli/package.json';
 import tailwind from '@tailwindcss/postcss';
 import postcss from 'postcss';
-import { expect, test } from 'vitest';
+import { expect, test, type TestContext } from 'vitest';
+
+function createProject(t: TestContext) {
+  // Keep the copy below this package so TypeScript resolves the fixture's Angular dependencies.
+  const project = mkdtempSync(join(import.meta.dirname, '.migration-'));
+  t.onTestFinished(() => rmSync(project, { recursive: true, force: true }));
+  const src = join(project, 'src');
+  return { project, src };
+}
+
+function migrate(project: string) {
+  const cli = resolve(import.meta.dirname, '../../dist/main.js');
+  execFileSync(process.execPath, [cli, '--input', project, '--skip-install'], {
+    cwd: project,
+    stdio: 'inherit',
+    timeout: 30000,
+  });
+}
 
 test.for([
   { stylesheet: '@import "tailwindcss";\n@import "tailwindcss" reference;', prefix: '' },
   { stylesheet: '@import "tailwindcss" theme(prefix(tw));', prefix: 'tw' },
   { stylesheet: '@import "tailwindcss";\n@import "tailwindcss/theme.css" theme(prefix(tw));', prefix: 'tw' },
 ])('resolves migrated gap spacing for $stylesheet', { timeout: 30_000 }, async ({ stylesheet, prefix }, t) => {
-  const project = mkdtempSync(join(import.meta.dirname, '.migration-'));
-  t.onTestFinished(() => rmSync(project, { recursive: true, force: true }));
-  const src = join(project, 'src');
+  const { project, src } = createProject(t);
   mkdirSync(src);
   const from = join(src, 'styles.css');
   const template = join(src, 'card.html');
   writeFileSync(join(project, 'package.json'), '{"dependencies":{"tailwindcss":"^4.0.0"}}');
   writeFileSync(template, '<div fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></div>');
   writeFileSync(from, stylesheet);
-  const cli = resolve(import.meta.dirname, '../../dist/main.js');
-  execFileSync(process.execPath, [cli, '--input', project, '--skip-install'], { cwd: project });
+
+  migrate(project);
+
   const token = prefix ? prefix + ':gap-2' : 'gap-2';
   expect(readFileSync(template, 'utf8')).toContain(token);
   const { css } = await postcss([tailwind({ base: project, optimize: false })]).process(readFileSync(from, 'utf8'), {
@@ -39,16 +55,14 @@ test.for([
 });
 
 test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 120_000 }, async t => {
-  // Keep the copy below this package so TypeScript resolves the fixture's Angular dependencies.
-  const project = mkdtempSync(join(import.meta.dirname, '.migration-'));
-  t.onTestFinished(() => rmSync(project, { recursive: true, force: true }));
-  const src = join(project, 'src');
+  const { project, src } = createProject(t);
   cpSync(join(import.meta.dirname, 'fixture'), src, { recursive: true });
   writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { '@angular/core': '^20.0.0' } }));
   const importedStyle = 'url("data:text/css,.probe%7Bcolor%3Ared%7D")';
   const preamble = `@charset "UTF-8";\n@import ${importedStyle};`;
   const comment = '/*\n@import "tailwindcss";\n@config "../disabled.js";\n@tailwind base;\n*/';
   writeFileSync(join(src, 'styles.css'), `${preamble}\n${comment}\nbody { color: black; }`);
+
   const ngc = resolve(import.meta.dirname, 'node_modules/@angular/compiler-cli', compiler.bin.ngc);
   const compile = () =>
     execFileSync(process.execPath, [ngc, '-p', 'src/tsconfig.json'], {
@@ -57,12 +71,7 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
       timeout: 60_000,
     });
   compile();
-  const cli = resolve(import.meta.dirname, '../../dist/main.js');
-  execFileSync(process.execPath, [cli, '--input', project, '--skip-install'], {
-    cwd: project,
-    stdio: 'inherit',
-    timeout: 30000,
-  });
+  migrate(project);
 
   const html = readFileSync(join(src, 'card.html'), 'utf8');
   expect(html).toContain('@let message = "<i fxHide>example</i>";');
@@ -82,6 +91,7 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
     readFileSync(component, 'utf8').replace('imports: [FlexItem, Grid, Visibility]', 'imports: []'),
   );
   compile();
+
   const read = (file: string) => readFileSync(join(project, file), 'utf8');
   expect(JSON.parse(read('package.json')).devDependencies.tailwindcss).toMatch(/^\^4\./);
   expect(JSON.parse(read('.postcssrc.json')).plugins).toEqual({ '@tailwindcss/postcss': {} });

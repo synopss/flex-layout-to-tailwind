@@ -1,7 +1,5 @@
 import type { Element } from 'domhandler';
-import { classesWithBreakpoint, flexLayoutAttribute, FLEX_LAYOUT_BREAKPOINTS } from '../util/breakpoint';
-import { DirectiveGroup, FLEX_LAYOUT_ATTRIBUTES } from '../util/flex-layout';
-import { addClasses } from '../util/html';
+import { FLEX_LAYOUT_BREAKPOINTS } from '../util/breakpoint';
 import { convertDependencies } from './bindings';
 import { reconcileParents } from './parent-layout';
 import { resolveGroups } from './responsive';
@@ -14,19 +12,7 @@ import { convertFxFlexToTailwind } from './flex/flex/flex';
 import { convertFxLayoutAlignToTailwind } from './flex/layout-align/layout-align';
 import { convertFxLayoutGapToTailwind, needsManualGap } from './flex/layout-gap/layout-gap';
 import { convertFxLayoutToTailwind } from './flex/layout/layout';
-import { gridClasses } from './grid';
-import { isLiteral } from './literals';
-
-function literals(group: DirectiveGroup): DirectiveGroup {
-  const valid = { ...group };
-  for (const name of FLEX_LAYOUT_ATTRIBUTES) {
-    const value = group[name];
-    if (value === undefined || isLiteral(name, value)) continue;
-    delete valid[name];
-    if (name === 'fxLayout') delete valid.fxLayoutGap;
-  }
-  return valid;
-}
+import { convertGrid } from './grid';
 
 export function convertFile(elements: Element[]) {
   const originals = elements.map(element => ({ ...element.attribs }));
@@ -55,43 +41,26 @@ function convertLiterals(element: Element) {
   const resolved = resolveGroups(element);
   if (!resolved) return;
   const { groups, layouts } = resolved;
-  const original = groups.get(undefined) ?? {};
-  const base = literals(original);
+  const base = groups.get(undefined) ?? {};
 
   for (const breakpoint of [undefined, ...FLEX_LAYOUT_BREAKPOINTS]) {
-    const raw = groups.get(breakpoint);
-    if (!raw && !layouts.has(breakpoint)) continue;
-    const group = breakpoint ? literals(raw ?? {}) : base;
+    // A parent direction change can require new size or offset classes
+    // even when the child has no directive at this breakpoint.
+    if (!groups.has(breakpoint) && !layouts.has(breakpoint)) continue;
+    const group = groups.get(breakpoint) ?? {};
     const { fxLayoutAlign, fxLayout, fxFlexOrder, fxFlexAlign, fxFlexOffset } = group;
-    if (raw?.fxLayout === undefined && original.fxLayout !== undefined && base.fxLayout === undefined) {
-      delete group.fxLayoutGap;
-    }
 
     convertDisplay(element, group, base, breakpoint, previousDisplay);
     if (fxLayoutAlign !== undefined) convertFxLayoutAlignToTailwind(element, fxLayoutAlign, breakpoint);
     if (fxLayout !== undefined) convertFxLayoutToTailwind(element, fxLayout, breakpoint, base.fxLayout);
-    if (raw?.fxLayoutGap === group.fxLayoutGap) convertFxLayoutGapToTailwind(element, group, base, breakpoint);
+    convertFxLayoutGapToTailwind(element, group, base, breakpoint);
+
     convertFxFlexToTailwind(element, group, base, breakpoint, layouts);
-    if (
-      (group.fxFill !== undefined || group.fxFlexFill !== undefined) &&
-      raw?.fxFill === group.fxFill &&
-      raw?.fxFlexFill === group.fxFlexFill
-    ) {
-      convertFxFlexFillToTailwind(element);
-    }
+    if (group.fxFill !== undefined || group.fxFlexFill !== undefined) convertFxFlexFillToTailwind(element);
     if (fxFlexOrder !== undefined) convertFxFlexOrderToTailwind(element, fxFlexOrder, breakpoint);
     if (fxFlexAlign !== undefined) convertFxFlexAlignToTailwind(element, fxFlexAlign, breakpoint);
-    if (raw?.fxFlexOffset === fxFlexOffset) {
-      convertFxFlexOffsetToTailwind(element, breakpoint, layouts, fxFlexOffset, base.fxFlexOffset);
-    }
-    for (const name of ['gdColumns', 'gdRows', 'gdGap'] as const) {
-      const value = group[name];
-      if (value === undefined) continue;
-      const classes = gridClasses(name, value);
-      if (classes) {
-        addClasses(element, classesWithBreakpoint(classes, breakpoint));
-        delete element.attribs[flexLayoutAttribute(name, breakpoint)];
-      }
-    }
+    convertFxFlexOffsetToTailwind(element, breakpoint, layouts, fxFlexOffset, base.fxFlexOffset);
+
+    convertGrid(element, group, breakpoint);
   }
 }

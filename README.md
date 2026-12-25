@@ -14,8 +14,6 @@ npm run build
 node dist/main.js --input ../my-app --dry-run --json
 ```
 
-Run `npm run playground` to experiment with editable templates, responsive layout diagrams and conversion warnings in a browser. The [playground](docs/DESIGN.md#playground) uses the CLI converter locally. Its diagrams illustrate the first container. Check actual rendering in your app.
-
 ## Usage
 
 The npm package installs the `fltt` command with `npm install -g flex-layout-to-tailwind`. Released versions may differ from this checkout. Substitute `node dist/main.js` for `fltt` when using the local build.

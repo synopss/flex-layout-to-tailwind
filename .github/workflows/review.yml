@@ -19,7 +19,7 @@ jobs:
       - name: Prepare bounded source diff without running project code
         id: changes
         run: |
-          git diff --no-ext-diff --no-textconv HEAD^1 HEAD -- src/ stubs/ tests/ playground/ ':!**/package-lock.json' > "$RUNNER_TEMP/changes.diff"
+          git diff --no-ext-diff --no-textconv HEAD^1 HEAD -- src/ stubs/ tests/ ':!**/package-lock.json' > "$RUNNER_TEMP/changes.diff"
           head -c 20000 "$RUNNER_TEMP/changes.diff" > "$RUNNER_TEMP/review.txt"
           if test -s "$RUNNER_TEMP/review.txt"; then
             echo 'has_diff=true' >> "$GITHUB_OUTPUT"

@@ -9,8 +9,36 @@ const directive = /^(?:\[|bind-)?(?:(?:fx|gd)[A-Z][\w-]*(?:\.[\w-]+)*|(?:ngClass
 
 type Edit = { start: number; end: number; replacement: string };
 
-// Replay attribute changes against the original source. Keep binding expressions
-// as template text, escaping double quotes when moving a single-quoted attribute.
+// Keep binding expressions as template text, escaping double quotes when
+// moving a single-quoted attribute.
+function addedAttributes(before: Element['attribs'], after: Element['attribs']) {
+  const additions: string[] = [];
+  if (before.class === undefined && after.class) additions.push(`class="${after.class}"`);
+  for (const [name, expression] of Object.entries(after)) {
+    if (name.startsWith('[') && !(name in before)) {
+      additions.push(`${name}="${expression.replace(/"/g, '&quot;')}"`);
+    }
+  }
+  return additions.join(' ');
+}
+
+// addClasses appends to the original text, including any interpolation.
+// Keep the original quote style. An unquoted class needs quotes after appending.
+function appendClasses(match: RegExpExecArray, before: string, after: string): Edit | undefined {
+  const [raw, whitespace] = match;
+  const added = after.slice(before.length).trim();
+  if (!added) return;
+
+  const start = match.index;
+  const end = start + raw.length;
+  const suffix = before ? ' ' + added : added;
+  if (raw.endsWith('"') || raw.endsWith("'")) {
+    return { start: end - 1, end: end - 1, replacement: suffix };
+  }
+  return { start, end, replacement: `${whitespace}class="${before}${suffix}"` };
+}
+
+// Replay edits at the original offsets, leaving unrelated attributes intact.
 function editTag(html: string, element: Element, before: Record<string, string>, edits: Edit[]): boolean {
   const after = element.attribs;
   const removed = new Set(Object.keys(before).filter(name => !(name in after)));
@@ -20,43 +48,30 @@ function editTag(html: string, element: Element, before: Record<string, string>,
   const start = element.startIndex + 1 + element.name.length;
   const attribute = /(\s+)([^\s=/>]+)(?:\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+))?/y;
   let cursor = start;
-  const additions: string[] = [];
-  if (before.class === undefined && after.class) additions.push(`class="${after.class}"`);
-  for (const [name, expression] of Object.entries(after)) {
-    if (name.startsWith('[') && !(name in before)) {
-      additions.push(`${name}="${expression.replace(/"/g, '&quot;')}"`);
-    }
-  }
+  let additions = addedAttributes(before, after);
   const seen = new Set<string>();
   while (cursor < html.length) {
     attribute.lastIndex = cursor;
     const match = attribute.exec(html);
     if (!match) break;
-    const [raw, whitespace, name] = match;
+    const [, whitespace, name] = match;
     const end = attribute.lastIndex;
     if (seen.has(name)) return false;
     seen.add(name);
+
     if (removed.delete(name)) {
-      edits.push({ start: cursor, end, replacement: additions.length ? whitespace + additions.join(' ') : '' });
-      additions.length = 0;
+      edits.push({ start: cursor, end, replacement: additions ? whitespace + additions : '' });
+      additions = '';
     } else if (name === 'class' && before.class !== after.class) {
-      // addClasses appends to the original text, including any interpolation.
-      const added = after.class.slice(before.class.length).trim();
-      if (added) {
-        const last = raw.at(-1);
-        if (last === '"' || last === "'") {
-          edits.push({ start: end - 1, end: end - 1, replacement: (before.class ? ' ' : '') + added });
-        } else {
-          const value = before.class ? `${before.class} ${added}` : added;
-          edits.push({ start: cursor, end, replacement: `${whitespace}class="${value}"` });
-        }
-      }
+      const edit = appendClasses(match, before.class, after.class);
+      if (edit) edits.push(edit);
     }
+
     cursor = end;
   }
 
   // Implicit flex parents can gain a class without removing a directive.
-  if (additions.length) edits.push({ start, end: start, replacement: ' ' + additions.join(' ') });
+  if (additions) edits.push({ start, end: start, replacement: ' ' + additions });
   return !removed.size && (before.class === undefined || seen.has('class'));
 }
 
@@ -70,9 +85,8 @@ export function transformTemplate(html: string, prefix?: TailwindPrefix): { html
   const warnings = new Set<string>();
   const edits: Edit[] = [];
   for (const [index, element] of elements.entries()) {
-    for (const name of Object.keys(element.attribs)) {
-      if (directive.test(angularInput(name, element.attribs[name])))
-        warnings.add(`Manual migration required for ${name}`);
+    for (const [name, value] of Object.entries(element.attribs)) {
+      if (directive.test(angularInput(name, value))) warnings.add(`Manual migration required for ${name}`);
     }
     if (!editTag(html, element, originals[index], edits)) {
       return { html, warnings: ['Ambiguous attributes. Template left unchanged.'] };

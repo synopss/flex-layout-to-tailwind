@@ -59,3 +59,8 @@ export function angularInput(name: string, value: string): string {
   if (input.startsWith('[') || input.startsWith('bind-')) return input;
   return value.includes('{{') ? `[${input}]` : name;
 }
+
+// Compare [name], bind-name and bare names after normalizing data-* inputs.
+export function unboundName(input: string): string {
+  return input.replace(/^(?:\[|bind-)|\]$/g, '');
+}

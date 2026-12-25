@@ -55,7 +55,6 @@ npm run review
 npm ci --prefix tests/angular
 npm test --prefix tests/angular
 npm ci --prefix tests/visual
-npm run playground:build
 npm run test:visual
 npm run benchmark
 ```
@@ -64,7 +63,7 @@ Write Vitest suites in TypeScript. Vite transforms the tests. TypeScript checks 
 
 | Command | What it checks |
 | --- | --- |
-| `npm run verify` | Type checking, lint and `npm test` |
+| `npm run verify` | Type checking, unused declarations, unreachable code, lint and `npm test` |
 | `npm test` | CLI build and both root Vitest projects |
 | `npm run test:unit` | Converter tests without a build |
 | `npm run test:watch` | Converter tests in watch mode |
@@ -72,16 +71,16 @@ Write Vitest suites in TypeScript. Vite transforms the tests. TypeScript checks 
 | `npm run test:integration` | CLI build and disposable migrations with a simulated installer |
 | `npm run review` | Documentation links, directive list and npm package contents after a build |
 | `npm test --prefix tests/angular` | Strict Angular 20 compilation and generated Tailwind 4 CSS |
-| `npm run test:visual` | Browser comparisons of Angular 15 Flex-Layout and Tailwind 3 plus the built playground |
+| `npm run test:visual` | Browser comparisons of Angular 15 Flex-Layout and Tailwind 3 |
 | `npm run benchmark` | One warmup and ten dry runs on 100 temporary templates, reporting median, p90 and peak process memory |
 
-Browser comparisons check a representative fixture at nine widths. Inspect failures in `tests/visual/artifacts/`. Test additional layouts in the application, especially custom styles, dynamic directives and global resets. The fixtures use pinned dependencies and skip live installation in migrated apps.
+Browser comparisons check a representative fixture at ten widths. Inspect failures in `tests/visual/artifacts/`. Test additional layouts in the application, especially custom styles, dynamic directives and global resets. The fixtures use pinned dependencies and skip live installation in migrated apps.
 
-Use `npm start -- --help` for the development CLI and `npm run playground` for interactive examples. Read the [CLI design](docs/DESIGN.md) and [migration precautions](docs/SECURITY.md) before testing on a project.
+Use `npm start -- --help` for the development CLI. Read the [CLI design](docs/DESIGN.md) and [migration precautions](docs/SECURITY.md) before testing on a project.
 
 ## Maintenance and review
 
-[CI](.github/workflows/ci.yml) runs on pushes and pull requests to main, on demand and each Monday at 06:18 UTC. The Node 24 job also records a benchmark artifact and checks unused declarations. Weekly and manual runs add coverage, an outdated package report and a production audit. Compare benchmarks on similar machines and Node versions before attributing changes to the code.
+[CI](.github/workflows/ci.yml) runs on pushes and pull requests to main, on demand and each Monday at 06:18 UTC. The Node 24 job also records a benchmark artifact. Weekly and manual runs add coverage, an outdated package report and a production audit. Compare benchmarks on similar machines and Node versions before attributing changes to the code.
 
 The optional [advisory review](.github/workflows/review.yml) runs only for same-repository pull requests when the maintainer sets the repository variable `FLTT_AI_REVIEW` to `true` and GitHub Models is available. It sends up to 20,000 bytes of selected source and test changes to GitHub Models. Results are saved as a seven-day artifact. The job cannot approve, merge or push.
 
