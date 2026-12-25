@@ -1,7 +1,7 @@
 import { lstatSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';
 import { inspectTailwind, setupTailwind } from '../cli/setup-tailwind';
-import { transformTemplate } from '../converter/transform';
+import { hasInlineResponsiveInputs, transformTemplate } from '../converter/transform';
 import { runInstall } from '../util/package-manager';
 import { applyChanges, Change, readOptional } from './file-migrator';
 import { projectFiles } from './folder-migrator';
@@ -51,7 +51,7 @@ export function migrate(input: string, options: MigrationOptions = {}) {
 
     if (templatesOnly || !/\.[cm]?[jt]s$/.test(file)) continue;
     const source = readOptional(root, file) ?? '';
-    if (/@angular\/flex-layout|\b(?:fx|gd)[A-Z]\w*\b/.test(source)) {
+    if (/@angular\/flex-layout|\b(?:fx|gd)[A-Z]\w*\b/.test(source) || hasInlineResponsiveInputs(source)) {
       warnings.push(`${file}: review Flex-Layout imports or inline templates manually.`);
     }
   }

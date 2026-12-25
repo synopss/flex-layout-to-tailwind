@@ -1,5 +1,17 @@
 import { Breakpoint, FLEX_LAYOUT_BREAKPOINTS, flexLayoutAttribute } from './breakpoint';
 
+export const gridContainers = [
+  'gdColumns',
+  'gdRows',
+  'gdGap',
+  'gdAlignColumns',
+  'gdAlignRows',
+  'gdAreas',
+  'gdAuto',
+] as const;
+
+export const gridItems = ['gdArea', 'gdColumn', 'gdRow', 'gdGridAlign'] as const;
+
 export const FLEX_LAYOUT_ATTRIBUTES = [
   'fxLayout',
   'fxLayoutAlign',
@@ -14,9 +26,8 @@ export const FLEX_LAYOUT_ATTRIBUTES = [
   'fxFill',
   'fxShow',
   'fxHide',
-  'gdColumns',
-  'gdRows',
-  'gdGap',
+  ...gridContainers,
+  ...gridItems,
 ] as const;
 
 export type FlexLayoutAttribute = (typeof FLEX_LAYOUT_ATTRIBUTES)[number];
@@ -28,6 +39,7 @@ for (const name of FLEX_LAYOUT_ATTRIBUTES) {
   if (name === 'fxFlexFill' || name === 'fxFill') continue;
 
   for (const breakpoint of FLEX_LAYOUT_BREAKPOINTS) {
+    if (breakpoint === 'print' && name !== 'fxShow' && name !== 'fxHide') continue;
     directives.set(flexLayoutAttribute(name, breakpoint), { name, breakpoint });
   }
 }
@@ -43,7 +55,11 @@ export function groupDirectives(attributes: Record<string, string>) {
 
     const { name, breakpoint } = directive;
     const group = groups.get(breakpoint) ?? {};
-    group[name] = value.trim().replace(/\s+/g, ' ');
+    // Angular compares visibility with the exact string 'false' and splits
+    // alignment and flow fields on single spaces. Keep those values intact.
+    group[name] = /^(?:fxShow|fxHide|gdAlignColumns|gdAlignRows|gdGridAlign|gdAuto)$/.test(name)
+      ? value
+      : value.trim().replace(/\s+/g, ' ');
     groups.set(breakpoint, group);
   }
   return groups;
@@ -63,4 +79,16 @@ export function angularInput(name: string, value: string): string {
 // Compare [name], bind-name and bare names after normalizing data-* inputs.
 export function unboundName(input: string): string {
   return input.replace(/^(?:\[|bind-)|\]$/g, '');
+}
+
+export function isGridContainer(input: string) {
+  const name = input.split('.', 1)[0];
+  return gridContainers.some(owner => name === owner);
+}
+
+// Item placement affects how a grid child sits in its parent. It does
+// not control the child's display or its own children's flex direction.
+export function isGridItem(input: string) {
+  const name = unboundName(input).split('.', 1)[0];
+  return gridItems.some(item => name === item);
 }

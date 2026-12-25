@@ -74,15 +74,45 @@ describe('template source preservation', () => {
   });
 
   it('leaves unhandled directives in place and names them without exposing values', () => {
-    const raw = `[fxFlex]="secret" fxLayout="{{secret}}" bind-fxHide="secret" gdArea="secret" fxShow.md="secret" fxLayout.xyz="secret"`;
+    const raw = `[fxFlex]="secret" fxLayout="{{secret}}" bind-fxHide="secret" [gdArea]="secret" fxShow.md="secret" fxLayout.xyz="secret"`;
     const result = transformTemplate(`<div ${raw} fxFlexOrder="2"></div>`);
     expect(result.html).toBe(`<div ${raw} class="order-2"></div>`);
     expect(result.warnings).toHaveLength(6);
     expect(result.warnings.join(' ')).not.toContain('secret');
-    for (const attr of ['[fxFlex]', 'fxLayout', 'bind-fxHide', 'gdArea', 'fxShow.md', 'fxLayout.xyz']) {
+    for (const attr of ['[fxFlex]', 'fxLayout', 'bind-fxHide', '[gdArea]', 'fxShow.md', 'fxLayout.xyz']) {
       expect(result.warnings.join(' ')).toContain(attr);
     }
     expect(transformTemplate(result.html)).toEqual(result);
+  });
+
+  it.each([
+    'src.xs="secret"',
+    '[src.md]="secret"',
+    'bind-src.lt-lg="secret"',
+    'data-bind-src.gt-sm="secret"',
+    'data-src.sm="{{secret}}"',
+    'ngClass.sm="secret"',
+    '[ngStyle.gt-md]="secret"',
+  ])('reports only the responsive input in %s', input => {
+    const warning = `Manual migration required for ${input.split('=')[0]}`;
+    for (const attrs of [`src="default.jpg" ${input}`, `${input} src="default.jpg"`]) {
+      const html = `<img ${attrs}>`;
+      expect(transformTemplate(html)).toEqual({ html, warnings: [warning] });
+    }
+  });
+
+  it('ignores ordinary Angular and HTML inputs and limits responsive src to images', () => {
+    const html = `<img [src]="photo" [ngClass]="classes" [ngStyle]="styles" data-src.xs="lazy.jpg">
+<img src="photo.jpg" srcset="photo.jpg 1x, large.jpg 2x">
+<video src.xs="movie.mp4"></video><custom-element [src.md]="value"></custom-element>`;
+    expect(transformTemplate(html)).toEqual({ html, warnings: [] });
+  });
+
+  it('keeps quoted grid area tokens intact in a single-quoted class', () => {
+    const input = `<section class = 'card [content:"hello"]' gdAreas="main main | side ."></section>`;
+    const html = `<section class = 'card [content:"hello"] grid [grid-template-areas:"main_main"_"side_."]'></section>`;
+    expect(transformTemplate(input)).toEqual({ html, warnings: [] });
+    expect(transformTemplate(html)).toEqual({ html, warnings: [] });
   });
 
   it.each([

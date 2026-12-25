@@ -1,3 +1,4 @@
+import { createRequire } from 'node:module';
 import { posix } from 'node:path';
 import { parse, type AtRule, type Root } from 'postcss';
 import { rejectPrefix } from './config-prefix';
@@ -95,7 +96,37 @@ export function inspectStyles(before: string, file: string) {
   return { before, file, root, rules, imports, globalTheme, globalUtilities, firstThemeIsReference, prefix };
 }
 
-export function addStyles(styles: ReturnType<typeof inspectStyles>, major: number, config: string, warnings: string[]) {
+// Tailwind 4 can prefer prefixed min-width defaults over the config's
+// bounded screen queries. Register only the colliding variants, preserving
+// the original theme variables used by min-* and max-* utilities.
+function prefixedScreens(root: Root, warnings: string[]) {
+  // Read only FLTT's own bundled definitions, never the project config.
+  const bundled = createRequire(__filename)('../../stubs/config.js');
+  const screens: Record<string, { raw: string }> = bundled.theme.screens;
+  const custom = new Set<string>();
+  root.walkAtRules('custom-variant', rule => {
+    custom.add(rule.params.split(/\s+/)[0]);
+  });
+  root.walkAtRules('theme', theme => {
+    theme.walkDecls(/^--breakpoint-/, declaration => {
+      if (declaration.value !== 'initial') custom.add(declaration.prop.slice('--breakpoint-'.length));
+    });
+  });
+  const lines: string[] = [];
+  for (const name of ['sm', 'md', 'lg', 'xl']) {
+    if (custom.has(name)) warnings.push(`Check the custom ${name} breakpoint. Its CSS definition was preserved.`);
+    else lines.push(`@custom-variant ${name} (@media ${screens[name].raw});`);
+  }
+  return lines;
+}
+
+export function addStyles(
+  styles: ReturnType<typeof inspectStyles>,
+  major: number,
+  config: string,
+  warnings: string[],
+  generatedConfig: boolean,
+) {
   const { before, file, root, rules, imports } = styles;
   const layers = rules.filter(rule => rule.name === 'tailwind').map(rule => rule.params);
   const lines: string[] = [];
@@ -130,6 +161,7 @@ export function addStyles(styles: ReturnType<typeof inspectStyles>, major: numbe
     }
 
     if (!configs.length) lines.push(`@config "${expected}";`);
+    if (generatedConfig && styles.prefix) lines.push(...prefixedScreens(root, warnings));
   } else {
     // Tailwind 3 inserts the generated selectors at the directive's location.
     // A print-only utilities block cannot style the migrated screen layout.

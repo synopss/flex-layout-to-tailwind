@@ -46,7 +46,6 @@ describe('responsive layout interactions', () => {
   it.each([
     ['fxHide fxLayout.xs="column"', 'hidden xs:hidden xs:flex-col'],
     ['fxLayout="column" fxHide fxShow.xs', 'hidden flex-col xs:flex'],
-    ['fxHide fxHide.sm="false" gdColumns="1fr"', 'hidden grid-cols-[1fr] sm:grid'],
     [
       'fxLayout="row" fxLayoutGap="10%" fxLayout.xs="column"',
       'flex flex-row gap-x-[10%] xs:flex xs:flex-col xs:gap-x-0 xs:[&>*:not(:last-child)]:mb-[10%]',

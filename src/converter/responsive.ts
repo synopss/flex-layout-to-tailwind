@@ -8,10 +8,12 @@ import {
   FLEX_LAYOUT_ATTRIBUTES,
   type FlexLayoutAttribute,
   groupDirectives,
+  gridContainers,
 } from '../util/flex-layout';
 import { parentClasses } from '../util/html';
 import { TAILWIND_LAYOUT_VALUES } from '../util/tailwind';
 import { preserveSizing } from './bindings';
+import { needsManualGridDisplay } from './grid';
 import { isLiteral } from './literals';
 import { preserveStyleConflicts } from './style-conflicts';
 
@@ -34,16 +36,7 @@ function parentLayouts(element: Element) {
 }
 
 const sizing = ['fxFlex', 'fxGrow', 'fxShrink'] as const;
-const display = [
-  'fxLayout',
-  'fxLayoutAlign',
-  'fxLayoutGap',
-  'fxShow',
-  'fxHide',
-  'gdColumns',
-  'gdRows',
-  'gdGap',
-] as const;
+const display = ['fxLayout', 'fxLayoutAlign', 'fxLayoutGap', 'fxShow', 'fxHide', ...gridContainers] as const;
 
 // A retained Angular input writes inline styles that can override a migrated
 // breakpoint. Keep all aliases of the same input, including related owners
@@ -73,7 +66,17 @@ function preserveDependencies(element: Element, groups: DirectiveGroups) {
   ) {
     for (const name of sizing) manual.add(name);
   }
-  if (display.some(name => manual.has(name))) {
+  // The grid and visibility directives both write inline display. Either
+  // one can win after a resize. A single visibility alias can also have
+  // two competing inputs, whose winner depends on Angular's input order.
+  const values = [...groups.values()];
+  const grid = values.some(group => gridContainers.some(name => group[name] !== undefined));
+  const visibility = values.some(group => group.fxShow !== undefined || group.fxHide !== undefined);
+  if (
+    display.some(name => manual.has(name)) ||
+    (grid && (visibility || needsManualGridDisplay(groups))) ||
+    values.some(group => group.fxShow !== undefined && group.fxHide !== undefined)
+  ) {
     for (const name of display) manual.add(name);
   }
   if (manual.has('fxFill') || manual.has('fxFlexFill')) {
@@ -106,6 +109,9 @@ export function resolveGroups(element: Element) {
   const expanded: ParentLayouts = new Map();
   const base = groups.get(undefined);
   if (base) resolved.set(undefined, base);
+  // Print is independent of the screen ranges being expanded.
+  const print = groups.get('print');
+  if (print) resolved.set('print', print);
   const baseLayout = layouts.get(undefined);
   if (baseLayout) expanded.set(undefined, baseLayout);
   for (const aliases of ranges) {

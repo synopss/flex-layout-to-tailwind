@@ -1,11 +1,37 @@
 import type { Element } from 'domhandler';
 import type { TailwindPrefix } from '../util/prefix';
 import { loadHtml, setPrefix, templateElements } from '../util/html';
-import { angularInput } from '../util/flex-layout';
+import { angularInput, unboundName } from '../util/flex-layout';
 import { convertFile } from './converter';
 import { maskExpressions } from './mask-expressions';
 
-const directive = /^(?:\[|bind-)?(?:(?:fx|gd)[A-Z][\w-]*(?:\.[\w-]+)*|(?:ngClass|ngStyle|imgSrc)\.[\w-]+)\]?$/;
+const directive = /^(?:(?:fx|gd)[A-Z][\w-]*(?:\.[\w-]+)*|(?:ngClass|ngStyle|imgSrc)\.[\w-]+)$/;
+
+function needsReview(element: Element, name: string, value: string) {
+  const input = unboundName(angularInput(name, value));
+  // Flex-Layout's ImgSrcDirective matches img[src.xs], etc. Ordinary
+  // src, ngClass and ngStyle inputs don't require the library.
+  return directive.test(input) || (/^img$/i.test(element.name) && /^src\.[\w-]+$/.test(input));
+}
+
+// Inspect literal markup without evaluating inline template expressions.
+// Isolate tags from surrounding JS comparisons and keep quoted < and > intact.
+export function hasInlineResponsiveInputs(source: string) {
+  const responsive = /(?:ngClass|ngStyle|imgSrc|src)\./;
+  if (!responsive.test(source)) return false;
+  const markup = source.replace(/\\[nrtf]/g, ' ').replace(/\\(["'])/g, '$1');
+  // Parse each candidate separately. A TypeScript generic such as <Style>
+  // must not turn later template strings into the contents of a style tag.
+  const tags = /<!--[\s\S]*?-->|<[a-zA-Z][\w:-]*\s(?:[^<>"']|"[^"]*"|'[^']*')*>/g;
+  for (const [tag] of markup.matchAll(tags)) {
+    if (!responsive.test(tag)) continue;
+    const [element] = templateElements(loadHtml(tag));
+    if (element && Object.entries(element.attribs).some(([name, value]) => needsReview(element, name, value))) {
+      return true;
+    }
+  }
+  return false;
+}
 
 type Edit = { start: number; end: number; replacement: string };
 
@@ -33,7 +59,10 @@ function appendClasses(match: RegExpExecArray, before: string, after: string): E
   const end = start + raw.length;
   const suffix = before ? ' ' + added : added;
   if (raw.endsWith('"') || raw.endsWith("'")) {
-    return { start: end - 1, end: end - 1, replacement: suffix };
+    // Tailwind scans literal CSS quotes in grid-template-areas. Match the
+    // new token to the HTML delimiter without entity-encoding any utilities.
+    const replacement = raw.endsWith("'") ? suffix.replaceAll("'", '"') : suffix;
+    return { start: end - 1, end: end - 1, replacement };
   }
   return { start, end, replacement: `${whitespace}class="${before}${suffix}"` };
 }
@@ -86,7 +115,9 @@ export function transformTemplate(html: string, prefix?: TailwindPrefix): { html
   const edits: Edit[] = [];
   for (const [index, element] of elements.entries()) {
     for (const [name, value] of Object.entries(element.attribs)) {
-      if (directive.test(angularInput(name, value))) warnings.add(`Manual migration required for ${name}`);
+      if (needsReview(element, name, value)) {
+        warnings.add(`Manual migration required for ${name}`);
+      }
     }
     if (!editTag(html, element, originals[index], edits)) {
       return { html, warnings: ['Ambiguous attributes. Template left unchanged.'] };

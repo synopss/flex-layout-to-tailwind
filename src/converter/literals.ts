@@ -1,3 +1,4 @@
+import { gridItemClasses } from './grid-items';
 import { gridClasses } from './grid';
 import { FlexLayoutAttribute } from '../util/flex-layout';
 import { isArbitraryValue } from '../util/tailwind';
@@ -52,9 +53,18 @@ export function isLiteral(name: FlexLayoutAttribute, value: string): boolean {
     case 'fxHide':
     case 'fxShow':
       return !value || value === 'false' || value === 'true';
+    case 'gdArea':
+    case 'gdColumn':
+    case 'gdRow':
+    case 'gdGridAlign':
+      return !!gridItemClasses(name, value);
     case 'gdColumns':
     case 'gdRows':
     case 'gdGap':
+    case 'gdAlignColumns':
+    case 'gdAlignRows':
+    case 'gdAreas':
+    case 'gdAuto':
       return !!gridClasses(name, value);
   }
 }

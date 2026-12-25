@@ -1,6 +1,6 @@
 # FLTT (Flex-Layout to Tailwind)
 
-FLTT converts Angular Flex-Layout directives in HTML templates into Tailwind CSS utilities. For example, `<div fxLayout="row" fxLayout.xs="column">` becomes `<div class="flex flex-row xs:flex xs:flex-col">`. The generated Tailwind configuration defines `xs` as a screen up to 599 px wide.
+FLTT converts Angular Flex-Layout directives in HTML templates into Tailwind CSS utilities. For example, `<div fxLayout="row" fxLayout.xs="column">` becomes `<div class="flex flex-row xs:flex xs:flex-col">`. The generated Tailwind configuration defines `xs` as a screen up to 599.98 px wide.
 
 **Start with a dry run on a recoverable copy.** Review warnings, Angular imports and the resulting layout before removing Flex-Layout. If an install fails, FLTT preserves files edited since the migration wrote them and reports any incomplete rollback. See the [migration rules](docs/MIGRATION_RULES.md) and [file and installation precautions](docs/SECURITY.md).
 
@@ -60,17 +60,16 @@ Flex sizing follows the parent’s direction and wrapping. FLTT restores implici
 | fxLayout              | :white_check_mark: | :white_check_mark: |
 | fxLayoutAlign         | :white_check_mark: | :white_check_mark: |
 | fxLayoutGap           | :white_check_mark: | :white_check_mark: |
-| gdAlignColumns        | :x:                | :x:                |
-| gdAlignRows           | :x:                | :x:                |
-| gdAreas               | :x:                | :x:                |
-| gdAuto                | :x:                | :x:                |
+| gdAlignColumns        | Literal alignment  | Literal alignment  |
+| gdAlignRows           | Literal alignment  | Literal alignment  |
+| gdAreas               | Rectangular areas  | Rectangular areas  |
+| gdAuto                | Literal flow       | Literal flow       |
 | gdColumns             | Literal tracks     | Literal tracks     |
 | gdGap                 | One or two lengths | One or two lengths |
 | gdInline              | With grid owner    | Via grid owner     |
-| gdGridAlign           | :x:                | :x:                |
 | gdRows                | Literal tracks     | Literal tracks     |
 
-See the [grid examples](docs/MIGRATION_RULES.md#grid-containers) for supported track syntax. Dynamic track lists and unsupported values remain for manual review.
+See the [grid examples](docs/MIGRATION_RULES.md#grid-containers) for alignment, auto-placement, named areas and track syntax. FLTT leaves dynamic values, competing styles and grid containers with visibility directives for manual review. When several grid directives set display on one element, they must cover the same ranges.
 
 ### API for DOM elements
 
@@ -82,20 +81,26 @@ See the [grid examples](docs/MIGRATION_RULES.md#grid-containers) for supported t
 | fxFlexOffset             | :white_check_mark: | :white_check_mark: |
 | fxFlexAlign              | :white_check_mark: | :white_check_mark: |
 | fxFlexFill, fxFill       | :white_check_mark: | No API             |
-| gdArea                   | :x:                | :x:                |
-| gdColumn                 | :x:                | :x:                |
-| gdRow                    | :x:                | :x:                |
-| gdGridAlign              | :x:                | :x:                |
+| gdArea                   | Name or grid lines | Name or grid lines |
+| gdColumn                 | Lines and spans    | Lines and spans    |
+| gdRow                    | Lines and spans    | Lines and spans    |
+| gdGridAlign              | Literal alignment  | Literal alignment  |
+
+See [grid items](docs/MIGRATION_RULES.md#grid-items) for examples and combinations that need review.
 
 ### API for any element
 
 | Flex-Layout Attribute | Static API         | Responsive API     |
 |-----------------------|--------------------|--------------------|
-| fxHide                | :white_check_mark: | :white_check_mark: |
-| fxShow                | :white_check_mark: | :white_check_mark: |
-| ngClass               | :x:                | :x:                |
-| ngStyle               | :x:                | :x:                |
-| imgSrc                | :x:                | :x:                |
+| fxHide                | :white_check_mark: | Screens and print  |
+| fxShow                | :white_check_mark: | Screens and print  |
+| ngClass               | Angular, preserved | Manual review      |
+| ngStyle               | Angular, preserved | Manual review      |
+| src on img (ImgSrc)   | HTML, preserved    | Manual review      |
+
+Generated breakpoints apply only to screens. If you have an existing Tailwind configuration, check that its width queries include `screen and` so they stay inactive when printing.
+
+FLTT preserves ordinary Angular class and style bindings and image sources. Flex-Layout adds forms such as `[ngClass.xs]`, `[ngStyle.md]` and `<img src.xs="small.jpg">`. FLTT [reports these for review](docs/MIGRATION_RULES.md#responsive-angular-inputs-and-images) and keeps the dependency in standard projects.
 
 ## Contributing
 

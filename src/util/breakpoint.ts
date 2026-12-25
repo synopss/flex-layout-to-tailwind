@@ -14,6 +14,7 @@ export const FLEX_LAYOUT_BREAKPOINTS = [
   'gt-sm',
   'gt-md',
   'gt-lg',
+  'print',
 ] as const;
 
 export type Breakpoint = (typeof FLEX_LAYOUT_BREAKPOINTS)[number];

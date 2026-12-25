@@ -32,6 +32,31 @@ describe('display conflicts without a sizing child', () => {
     ['fxHide', '[className]="label"'],
     ['fxShow.xs', 'className="{{label}}"'],
     ['[fxHide]="busy"', 'data-bind-className="label"'],
+    ['gdAlignRows="center start"', 'class="justify-items-end"'],
+    ['gdAlignColumns="space-between"', '[style.alignContent]="position"'],
+    ['gdAlignRows="start"', 'style="justify-items:start"'],
+    ['gdAuto="column"', 'class="xs:grid-flow-row"'],
+    ['gdAreas="main"', 'class="[grid-template-areas:inherit]"'],
+    ['gdAreas="main"', 'fxLayout="row"'],
+    ['gdAuto="row"', 'class="flex"'],
+    ['gdAuto="column"', 'fxHide.xs'],
+    ['gdAuto="row"', `class="{{ active ? runtime : 'normal' }}"`],
+    ['gdAuto="column"', 'style="all:initial"'],
+    ['gdAreas="main" gdInline', 'class="[all:initial]"'],
+    ['gdGridAlign="center"', 'style="all:initial"'],
+    ['gdColumn="2"', '[style.all]="reset"'],
+    ['gdArea="main"', 'class="xs:[all:initial]"'],
+    ['fxHide.print', '[style.all]="reset"'],
+    ['fxShow.print', 'class="[all:initial]"'],
+    ['fxLayout.xs="row"', 'fxShow.print'],
+    ['fxLayoutAlign.sm="center"', 'fxHide fxShow.print'],
+    ['gdAuto="row"', 'fxHide fxShow.print'],
+    ['gdColumns="1fr"', 'fxHide fxHide.sm="false"'],
+    ['gdAreas="main"', 'fxHide.print'],
+    ['gdAlignRows="center"', 'fxHide'],
+    ['gdRows.md="auto"', 'fxShow'],
+    ['fxHide.print', 'fxShow.print'],
+    ['fxShow.xs', 'fxHide.xs'],
     ['gdColumns="1fr"', 'class="flex"'],
     ['gdColumns="1fr"', 'class="grid-cols-2"'],
     ['gdRows="1fr"', 'style="display /**/:flex"'],
@@ -99,6 +124,11 @@ describe('fxShow and fxHide directive migration', () => {
     ['fxHide="false"', '[display:revert]'],
     ['fxShow.xs', 'xs:[display:revert]'],
     ['fxHide.xs', 'xs:hidden'],
+    ['fxHide.print', 'print:hidden'],
+    ['fxShow.print="false"', 'print:hidden'],
+    ['fxHide.print="false"', 'print:[display:revert]'],
+    ['fxHide fxShow.print', 'hidden print:[display:revert]'],
+    ['fxShow.print fxHide fxLayout="row"', 'hidden flex-row print:flex'],
   ])('converts %s to %s', (attributes, classes) => {
     expectDivClasses(attributes, classes);
   });
@@ -107,6 +137,7 @@ describe('fxShow and fxHide directive migration', () => {
 describe('restoring an existing display', () => {
   it.each([
     ['fxHide.xs', 'xs:!hidden'],
+    ['fxHide.xs fxShow.print', 'xs:!hidden print:!inline-block'],
     ['fxShow fxHide.xs', 'xs:!hidden'],
     ['fxHide fxShow.xs', '!hidden xs:!inline-block'],
     ['fxShow.xs fxHide', '!hidden xs:!inline-block'],
@@ -216,5 +247,32 @@ describe('boolean visibility bindings', () => {
     expect(transformTemplate(result.html, options)).toEqual(result);
     const conflict = `<span [fxHide]="busy" [class.${hidden}]="other"></span>`;
     expect(transformTemplate(conflict, options).html).toBe(conflict);
+  });
+});
+
+describe('print visibility', () => {
+  it('keeps print independent of overlapping screen ranges', () => {
+    for (const attrs of ['fxHide.gt-xs fxShow.md fxHide.print', 'fxHide.print fxShow.md fxHide.gt-xs']) {
+      const result = transformTemplate(`<div ${attrs}></div>`);
+      expect(result).toEqual({
+        html: '<div class="sm:hidden md:[display:revert] lg:hidden xl:hidden print:hidden"></div>',
+        warnings: [],
+      });
+      expect(transformTemplate(result.html)).toEqual(result);
+    }
+  });
+
+  it.each([
+    '[fxHide.print]="hide" fxShow',
+    'fxLayout.print="row"',
+    'gdAuto.print="row"',
+    'fxShow.print="maybe"',
+    'fxShow.print=" false "',
+    'fxHide.print="false "',
+  ])('leaves unsupported print inputs for review: %s', attrs => {
+    const html = `<div ${attrs}></div>`;
+    const result = transformTemplate(html);
+    expect(result.html).toBe(html);
+    expect(result.warnings.length).toBeGreaterThan(0);
   });
 });

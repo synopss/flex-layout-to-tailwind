@@ -164,7 +164,8 @@ export function conflictsWithGap(
     const [, kind, breakpoint] = directive;
     // A reverse margin reset can also override an offset in a different range.
     if (kind === 'FlexOffset' && reverse && margins) return true;
-    if (breakpoint && !aliases.includes(breakpoint)) return false;
+    // A print query can coincide with any width-based margin selector.
+    if (breakpoint && breakpoint !== 'print' && !aliases.includes(breakpoint)) return false;
     return kind === 'FlexOffset' ? reverse : margins;
   });
 }

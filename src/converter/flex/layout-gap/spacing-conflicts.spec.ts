@@ -2,6 +2,7 @@ import { transformTemplate } from '../../transform';
 
 describe('inline styles competing with gap utilities', () => {
   it.each([
+    ['fxLayoutGap="8px" fxLayout="row wrap"', '<i>A</i><i fxHide.print>B</i>'],
     ['fxLayoutGap="8px" fxLayout="row wrap"', '<i style="margin-right:0">A</i>'],
     ['fxLayoutGap="8px" fxLayout="row wrap"', '<i style="/* fallback */ margin-right:40px">A</i>'],
     ['fxLayoutGap="8px" fxLayout="row wrap"', '<i style="margin-right/**/:40px">A</i>'],

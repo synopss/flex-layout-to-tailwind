@@ -35,7 +35,7 @@ beforeAll(async () => {
   partial = readFileSync(mixed, 'utf8');
   expect(partial).toContain('id="independent" class="flex flex-col"');
   migrated = readFileSync(template, 'utf8');
-  expect(migrated).not.toMatch(/\b(?:fx(?:Layout|Flex|Hide|Show|Grow|Shrink)|gd(?:Inline|Columns))/);
+  expect(migrated).not.toMatch(/\b(?:fx(?:Layout|Flex|Hide|Show|Grow|Shrink)|gd[A-Z])/);
 
   const config = createRequire(import.meta.url)('../../stubs/config.js');
   const plugin = tailwindcss({ ...config, content: [{ raw: migrated + '\n' + partial, extension: 'html' }] });
@@ -229,4 +229,64 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
     };
     for (const page of pages) await expect.poll(() => measureMixed(page), { timeout: 5000 }).toEqual(expected);
   }
+});
+
+test('matches grid areas, flow, alignment and placement across a screen change', async () => {
+  const measure = (page: Page) =>
+    page.locator('#named-grid, #line-grid, #grid-flex, #grid-visibility').evaluateAll(grids =>
+      grids.map(grid => {
+        const style = getComputedStyle(grid);
+        const parent = grid.getBoundingClientRect();
+        return {
+          display: style.display,
+          areas: style.gridTemplateAreas,
+          flow: style.gridAutoFlow,
+          alignment: [style.alignContent, style.alignItems, style.justifyContent, style.justifyItems],
+          items: Array.from(grid.children, item => {
+            const css = getComputedStyle(item);
+            const { x, y, width, height } = item.getBoundingClientRect();
+            return [css.gridArea, css.justifySelf, css.alignSelf, x - parent.x, y - parent.y, width, height];
+          }),
+        };
+      }),
+    );
+  for (const width of [599, 600, 375]) {
+    const viewport = { width, height: 160 };
+    await Promise.all([before.setViewportSize(viewport), after.setViewportSize(viewport)]);
+    await expect.poll(async () => (await measure(before))[0].flow).toBe(width < 600 ? 'row' : 'column dense');
+    expect(await measure(after)).toEqual(await measure(before));
+  }
+});
+
+test('matches visibility when switching from screen to print', async () => {
+  const viewport = { width: 375, height: 160 };
+  await Promise.all([before.setViewportSize(viewport), after.setViewportSize(viewport)]);
+  const display = (page: Page) =>
+    page.evaluate(() => {
+      const layout = document.getElementById('print-layout')!;
+      return [
+        ...Array.from(
+          document.querySelectorAll('#screen-only, #print-only, #print-restore'),
+          node => getComputedStyle(node).display,
+        ),
+        getComputedStyle(layout).flexDirection,
+        getComputedStyle(layout.children[0]).display,
+      ];
+    });
+  const screen = ['inline', 'none', 'none', 'column', 'none'];
+  const print = ['none', 'inline', 'inline-block', 'row', 'block'];
+  await expect.poll(() => display(before), { timeout: 5000 }).toEqual(screen);
+  expect(await display(after)).toEqual(screen);
+
+  // emulateMedia changes matchMedia but does not fire the browser's print
+  // lifecycle events. Flex-Layout uses them to restore the active screen.
+  const pages = [before, after];
+  await Promise.all(pages.map(page => page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))));
+  await Promise.all(pages.map(page => page.emulateMedia({ media: 'print' })));
+  await expect.poll(() => display(before), { timeout: 5000 }).toEqual(print);
+  expect(await display(after)).toEqual(print);
+  await Promise.all(pages.map(page => page.emulateMedia({ media: 'screen' })));
+  await Promise.all(pages.map(page => page.evaluate(() => window.dispatchEvent(new Event('afterprint')))));
+  await expect.poll(() => display(before), { timeout: 5000 }).toEqual(screen);
+  expect(await display(after)).toEqual(screen);
 });

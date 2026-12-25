@@ -1,5 +1,5 @@
 import type { Element } from 'domhandler';
-import { angularInput, unboundName, type DirectiveGroups } from '../util/flex-layout';
+import { angularInput, unboundName, type DirectiveGroups, gridItems } from '../util/flex-layout';
 import { decodedValue, hasProjectedClasses, conflictUtility, normalizedStyle } from '../util/html';
 import { hasSpacingConflict } from './flex/layout-gap/spacing-conflicts';
 
@@ -8,6 +8,22 @@ import { hasSpacingConflict } from './flex/layout-gap/spacing-conflicts';
 const rules = {
   fxFlexOrder: { css: /^order$/, token: /(?:^|:)!?(?:-?order-|\[order:)/ },
   fxFlexAlign: { css: /^(?:align|place)-self$/, token: /(?:^|:)!?(?:(?:place-)?self-|\[(?:align|place)-self:)/ },
+  gdArea: {
+    css: /^grid-(?:area|(?:column|row)(?:-start|-end)?)$/,
+    token: /(?:^|:)!?(?:-?(?:col|row)-|\[grid-(?:area|(?:column|row)(?:-start|-end)?):)/,
+  },
+  gdColumn: {
+    css: /^grid-(?:area|column(?:-start|-end)?)$/,
+    token: /(?:^|:)!?(?:-?col-|\[grid-(?:area|column(?:-start|-end)?):)/,
+  },
+  gdRow: {
+    css: /^grid-(?:area|row(?:-start|-end)?)$/,
+    token: /(?:^|:)!?(?:-?row-|\[grid-(?:area|row(?:-start|-end)?):)/,
+  },
+  gdGridAlign: {
+    css: /^(?:align|justify|place)-self$/,
+    token: /(?:^|:)!?(?:(?:(?:justify|place)-)?self-|\[(?:align|justify|place)-self:)/,
+  },
   fxFill: {
     // Angular clears the inline margin shorthand when applying fill.
     css: /^(?:(?:min-)?(?:width|height|inline-size|block-size)|margin(?:-[\w-]+)?)$/,
@@ -25,6 +41,7 @@ function conflicts(element: Element, rule: (typeof rules)[keyof typeof rules]) {
     if (input === 'style') {
       return (
         value.includes('{{') ||
+        /(?:^|;)\s*all\s*:/i.test(normalizedStyle(value)) ||
         normalizedStyle(value)
           .split(';')
           .some(part => rule.css.test(part.split(':', 1)[0].trim().toLowerCase()))
@@ -33,7 +50,7 @@ function conflicts(element: Element, rule: (typeof rules)[keyof typeof rules]) {
     if (/^(?:style$|attr\.style$|ngStyle(?:\.|$))/.test(name)) return true;
     if (name.startsWith('style.')) {
       const property = name.split('.')[1].replace(/[A-Z]/g, c => '-' + c.toLowerCase());
-      return rule.css.test(property);
+      return property === 'all' || rule.css.test(property);
     }
     if (!/^(?:class|ngClass)(?:\.|$)/.test(name)) return false;
     const classes = decodedValue(value);
@@ -43,7 +60,10 @@ function conflicts(element: Element, rule: (typeof rules)[keyof typeof rules]) {
       if (input !== name && !/^\s*(?:'[^'\\]*'|"[^"\\]*")\s*$/.test(classes)) return true;
     }
     const tokens = name.startsWith('class.') ? [name.slice(6)] : classes.split(/[\s'"`]+/);
-    return tokens.some(token => rule.token.test(conflictUtility(element, token)));
+    return tokens.some(token => {
+      const utility = conflictUtility(element, token);
+      return /(?:^|:)!?\[all:/i.test(utility) || rule.token.test(utility);
+    });
   });
 }
 
@@ -62,7 +82,23 @@ export function preserveStyleConflicts(element: Element, groups: DirectiveGroups
   if (all.some(group => group.fxFlexOffset !== undefined) && (fill || hasSpacingConflict(element, 'margin'))) {
     for (const group of all) delete group.fxFlexOffset;
   }
-  for (const name of ['fxFlexOrder', 'fxFlexAlign'] as const) {
+  const inputs = new Set(names.map(name => unboundName(name).split('.')[0]));
+  // grid-area writes both axes, and both alignment directives write align-self.
+  // Leave competing owners together even if only one is bound or responsive.
+  if (inputs.has('gdArea') && (inputs.has('gdColumn') || inputs.has('gdRow'))) {
+    for (const group of all) {
+      delete group.gdArea;
+      delete group.gdColumn;
+      delete group.gdRow;
+    }
+  }
+  if (inputs.has('gdGridAlign') && inputs.has('fxFlexAlign')) {
+    for (const group of all) {
+      delete group.gdGridAlign;
+      delete group.fxFlexAlign;
+    }
+  }
+  for (const name of ['fxFlexOrder', 'fxFlexAlign', ...gridItems] as const) {
     if (all.some(group => group[name] !== undefined) && conflicts(element, rules[name])) {
       for (const group of all) delete group[name];
     }

@@ -12,6 +12,7 @@ import { convertFxFlexToTailwind } from './flex/flex/flex';
 import { convertFxLayoutAlignToTailwind } from './flex/layout-align/layout-align';
 import { convertFxLayoutGapToTailwind, needsManualGap } from './flex/layout-gap/layout-gap';
 import { convertFxLayoutToTailwind } from './flex/layout/layout';
+import { convertGridItems } from './grid-items';
 import { convertGrid } from './grid';
 
 export function convertFile(elements: Element[]) {
@@ -62,5 +63,6 @@ function convertLiterals(element: Element) {
     convertFxFlexOffsetToTailwind(element, breakpoint, layouts, fxFlexOffset, base.fxFlexOffset);
 
     convertGrid(element, group, breakpoint);
+    convertGridItems(element, group, breakpoint);
   }
 }

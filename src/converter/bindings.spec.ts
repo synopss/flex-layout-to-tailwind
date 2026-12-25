@@ -39,7 +39,7 @@ describe('grouped Angular inputs', () => {
   });
 
   it('uses a conditional class for an inline grid and its responsive tracks', () => {
-    const html = converted('gdColumns="1fr 1fr" gdRows.xs="auto" [gdInline]="inline"');
+    const html = converted('gdColumns="1fr 1fr" gdRows="1fr" gdRows.xs="auto" [gdInline]="inline"');
     expect(html).toContain('grid-cols-[1fr_1fr]');
     expect(html).toContain('xs:grid-rows-[auto]');
     expect(html).toContain('inline-grid');

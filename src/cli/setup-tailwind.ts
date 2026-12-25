@@ -57,8 +57,10 @@ export function setupTailwind(
 
   const config = name ?? `tailwind.config.${options.configExtension ?? (major === 4 ? 'cjs' : 'js')}`;
   if (existing === undefined) changes.push({ file: config, before: undefined, after: configStub(config) });
-  else if (!existing.includes('gt-xs') || !existing.includes('lt-md')) {
-    warnings.push(`Check ${config} for Flex-Layout breakpoint aliases. Existing config was preserved.`);
+  else if (!existing.includes('gt-xs') || !existing.includes('lt-md') || !/screen\s+and\s*\(/i.test(existing)) {
+    warnings.push(
+      `Check ${config} for Flex-Layout breakpoint aliases and screen-only media queries. Existing config was preserved.`,
+    );
   }
 
   if (major === 4) {
@@ -82,7 +84,7 @@ export function setupTailwind(
         : '@tailwind base; @tailwind components; @tailwind utilities;';
     warnings.push(`${file}: configure Tailwind ${major} in a separate global CSS file with ${directives}`);
   } else {
-    const after = addStyles(css, major, config, warnings);
+    const after = addStyles(css, major, config, warnings, existing === undefined);
     if (after !== before) changes.push({ file, before, after });
     if (before === undefined) warnings.push('Register src/styles.css as a global stylesheet in the Angular build.');
   }

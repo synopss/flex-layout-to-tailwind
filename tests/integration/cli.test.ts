@@ -101,7 +101,7 @@ test('sets up an Angular project and leaves templates, styles, manifest and conf
   const manifest = JSON.parse(read('package.json'));
   expect(manifest.dependencies).toEqual({ '@angular/core': '15.2.0' });
   expect(manifest.devDependencies).toEqual({ tailwindcss: '^3.4.17', postcss: '^8.5.35', autoprefixer: '^10.4.21' });
-  expect(read('tailwind.config.js')).toContain("max: '599px'");
+  expect(read('tailwind.config.js')).toContain('screen and (min-width: 0px) and (max-width: 599.98px)');
   expect(read('tailwind.config.js')).not.toContain('__CONFIG__');
   expect(read('src/app.html')).toBe('<div class="flex flex-col"></div>');
   expect(read('src/styles.css')).toBe(
@@ -253,4 +253,34 @@ test('keeps unresolved child sizing with its responsive parent and migrates an i
   expect(JSON.parse(read('package.json')).dependencies['@angular/flex-layout']).toBe('15');
   expect(read('src/card.html')).toBe(section + '<div class="flex flex-row"></div>');
   expect(JSON.parse(migrate('.', 0, '--dry-run', '--json')).changes).toEqual([]);
+});
+
+test.for([
+  '<img src.xs="small.jpg">',
+  '<img [src.md]="image">',
+  '<img *ngIf="photos.length > 0" [src.xs]="thumb">',
+  '<img [src.xs]="thumb" *ngIf="photos.length > 0">',
+  String.raw`<img\n*ngIf=\'size > 0\'\nsrc.md=\'thumb\'>`,
+  '<img [alt]="size < 10 ? small : large" data-bind-src.lt-lg="thumb">',
+  '<img data-src.xs="{{ thumb }}">',
+  '<i [ngStyle.sm]="style"></i>',
+  '<div ngClass.gt-sm="card"></div>',
+])('keeps Flex-Layout for responsive inputs inside inline templates: %s', (template, t) => {
+  const { read, migrate } = project(t, {
+    'package.json': JSON.stringify({ dependencies: { '@angular/flex-layout': '15' } }),
+    'src/card.ts': `type Options = Partial<Style>; const template = '${template}';`,
+  });
+  const result = migrate('.', 0, '--skip-install');
+  expect(result).toContain('src/card.ts');
+  expect(JSON.parse(read('package.json')).dependencies['@angular/flex-layout']).toBe('15');
+});
+
+test('ignores ordinary inline attributes and responsive-looking text', t => {
+  const { read, migrate } = project(t, {
+    'package.json': JSON.stringify({ dependencies: { '@angular/flex-layout': '15' } }),
+    'src/card.ts': `const template = '<img data-src.xs="lazy.jpg" title="Enter src.xs here" [ngClass]="classes" [src]="photo"><video src.md="movie.mp4"></video>';`,
+  });
+  const result = migrate('.', 0, '--skip-install');
+  expect(result).not.toContain('src/card.ts');
+  expect(JSON.parse(read('package.json')).dependencies['@angular/flex-layout']).toBeUndefined();
 });

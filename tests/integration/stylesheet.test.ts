@@ -121,3 +121,22 @@ test.for([
   expect(result.warnings.join(' ')).toContain('configure Tailwind 3 in a separate global CSS file');
   expect(read(file)).toBe(styles);
 });
+
+test('preserves explicit CSS screens when generating prefixed Tailwind 4 variants', t => {
+  const styles =
+    '@import "tailwindcss" prefix(tw);\n@theme { --breakpoint-sm: 730px; }\n@custom-variant md (@media print);';
+  const { read, migrate } = project(t, {
+    'package.json': '{"dependencies":{"tailwindcss":"^4.0.0"}}',
+    'src/card.html': '<div fxHide.lg></div>',
+    'src/styles.css': styles,
+  });
+  const result = migrate('.', 0, '--skip-install');
+  expect(result).toContain('custom sm breakpoint');
+  expect(result).toContain('custom md breakpoint');
+  const after = read('src/styles.css');
+  expect(after).toContain('@theme { --breakpoint-sm: 730px; }');
+  expect(after).not.toContain('@custom-variant sm');
+  expect(after.match(/@custom-variant md/g)).toHaveLength(1);
+  expect(after).toContain('@custom-variant lg (@media screen and (min-width: 1280px) and (max-width: 1919.98px));');
+  expect(JSON.parse(migrate('.', 0, '--json')).changes).toEqual([]);
+});

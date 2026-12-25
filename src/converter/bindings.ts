@@ -1,5 +1,5 @@
 import { Element } from 'domhandler';
-import { angularInput } from '../util/flex-layout';
+import { angularInput, isGridContainer } from '../util/flex-layout';
 import {
   addBinding,
   addClasses,
@@ -248,7 +248,8 @@ function convertFlexBindings(element: Element, all: Input[], project: Project) {
 }
 
 function convertGridBindings(element: Element, all: Input[], project: Project) {
-  const family = all.filter(({ name }) => /^gd[A-Z]/.test(name));
+  // Grid item placement is independent of the container's display.
+  const family = all.filter(({ name }) => /^gdInline(?:\.|$)/.test(name) || isGridContainer(name));
   const inline = family.find(input => input.name === 'gdInline');
   if (!inline || family.length < 2 || new Set(family.map(input => input.name)).size !== family.length) return;
   if (
@@ -261,8 +262,8 @@ function convertGridBindings(element: Element, all: Input[], project: Project) {
   const attrs: Attributes = {};
   for (const input of family) {
     if (input === inline) continue;
-    if (input.bound || !/^gd(?:Rows|Columns|Gap)(?:\.|$)/.test(input.name)) return;
-    attrs[input.name] = input.value;
+    if (input.bound || input.name.startsWith('gdInline.')) return;
+    attrs[input.name] = element.attribs[input.key];
   }
 
   const choices: Choice[] = [];

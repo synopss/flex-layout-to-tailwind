@@ -26,14 +26,21 @@ function migrate(project: string) {
 test.for([
   { stylesheet: '@import "tailwindcss";\n@import "tailwindcss" reference;', prefix: '' },
   { stylesheet: '@import "tailwindcss" theme(prefix(tw));', prefix: 'tw' },
+  { stylesheet: '@import "tailwindcss" prefix(tw);', prefix: 'tw' },
+  { stylesheet: '@import "tailwindcss" prefix(tw); .card { @apply tw:max-sm:hidden; }', prefix: 'tw' },
+  { stylesheet: '@import "tailwindcss" prefix(tw); @source inline("tw:sm:hidden")', prefix: 'tw' },
+  { stylesheet: '@layer base { @import "tailwindcss" prefix(tw); }', prefix: 'tw' },
   { stylesheet: '@import "tailwindcss";\n@import "tailwindcss/theme.css" theme(prefix(tw));', prefix: 'tw' },
-])('resolves migrated gap spacing for $stylesheet', { timeout: 30_000 }, async ({ stylesheet, prefix }, t) => {
+])('resolves gap spacing and screen ranges for $stylesheet', { timeout: 30_000 }, async ({ stylesheet, prefix }, t) => {
   const { project, src } = createProject(t);
   mkdirSync(src);
   const from = join(src, 'styles.css');
   const template = join(src, 'card.html');
   writeFileSync(join(project, 'package.json'), '{"dependencies":{"tailwindcss":"^4.0.0"}}');
-  writeFileSync(template, '<div fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></div>');
+  writeFileSync(
+    template,
+    '<div fxLayout="row" fxLayoutGap="8px"><i fxHide.sm fxHide.md>A</i><i fxHide.lg fxHide.xl fxHide.print>B</i></div>',
+  );
   writeFileSync(from, stylesheet);
 
   migrate(project);
@@ -43,6 +50,15 @@ test.for([
   const { css } = await postcss([tailwind({ base: project, optimize: false })]).process(readFileSync(from, 'utf8'), {
     from,
   });
+  for (const [min, max] of [
+    [600, 959.98],
+    [960, 1279.98],
+    [1280, 1919.98],
+    [1920, 4999.98],
+  ]) {
+    expect(css).toContain(`@media screen and (min-width: ${min}px) and (max-width: ${max}px)`);
+  }
+  expect(css).toContain('@media print');
   if (prefix) {
     expect(css).toContain('.tw\\:gap-2');
     expect(css).toContain('gap: calc(var(--tw-spacing) * 2)');
@@ -76,7 +92,7 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   const html = readFileSync(join(src, 'card.html'), 'utf8');
   expect(html).toContain('@let message = "<i fxHide>example</i>";');
   expect(html).not.toMatch(/\bfxLayout\b/i);
-  expect(html).not.toMatch(/\b(?:fxFlex|fxGrow|fxShrink|gdColumns|gdInline)\b/);
+  expect(html).not.toMatch(/\b(?:fxFlex|fxGrow|fxShrink|gd[A-Z]\w*)\b/);
   expect(html).toContain('[style.--fltt-grow]');
   expect(html).toContain('[class.hidden]');
   expect(html).toContain('[title]="label"');
@@ -108,7 +124,7 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   expect(firstRule).toMatchObject({ type: 'atrule', name: 'import', params: importedStyle });
   expect(css).toContain('.flex-row');
   expect(css).toContain('.xs\\:flex-col');
-  expect(css).toContain('599px');
+  expect(css).toContain('screen and (min-width: 0px) and (max-width: 599.98px)');
   expect(css).toContain('.xs\\:flex-nowrap');
   expect(css).toContain('.min-w-\\[100px\\]');
   expect(css).toContain('.max-w-\\[300px\\]');
@@ -118,6 +134,15 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   expect(css).toContain('flex-grow: var(--fltt-grow)');
   expect(css).toContain('flex-shrink: var(--fltt-shrink)');
   expect(css).toContain('display: inline-grid');
+  expect(css).toMatch(/grid-template-areas: ['"]hero hero['"] ['"]body rail['"]/);
+  expect(css).toContain('grid-auto-flow: column dense');
+  expect(css).toContain('align-content: space-between');
+  expect(css).toContain('justify-items: start');
+  expect(css).toContain('grid-area: hero');
+  expect(css).toContain('align-self: end');
+  expect(css).toMatch(/grid-column: 1\s*\/\s*3/);
+  expect(css).toContain('grid-row: span 2');
+  expect(css).toContain('@media print');
   expect(css).toContain('display: none !important');
   // A broad gt-xs rule emitted after md would override the explicit row.
   expect(css).toContain('.sm\\:flex-col');

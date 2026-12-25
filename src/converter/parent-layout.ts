@@ -1,6 +1,6 @@
 import { type Element, isTag, isText } from 'domhandler';
 import { displayUtility } from './extended/show-hide';
-import { angularInput } from '../util/flex-layout';
+import { angularInput, isGridItem } from '../util/flex-layout';
 import { SCREEN_ALIASES } from '../util/breakpoint';
 import { addClasses, decodedValue, layoutUtility, normalizedStyle, renderedParent } from '../util/html';
 import { utilityName } from '../util/tailwind';
@@ -24,10 +24,12 @@ function displayMode(parent: Element, attrs: Element['attribs'], names: string[]
   if (
     parent.name === 'ng-template' ||
     (!explicit && names.some(name => /^(?:\[|bind-)?fx(?:Hide|Show)/.test(name))) ||
-    names.some(name =>
-      /^(?:\[|bind-)?(?:gd[A-Z]|hidden|ngClass|ngStyle)|^(?:\[|bind-)(?:attr\.)?(?:class|className|style)(?:\.|\]|$)/.test(
-        name,
-      ),
+    names.some(
+      name =>
+        !isGridItem(name) &&
+        /^(?:\[|bind-)?(?:gd[A-Z]|hidden|ngClass|ngStyle)|^(?:\[|bind-)(?:attr\.)?(?:class|className|style)(?:\.|\]|$)/.test(
+          name,
+        ),
     )
   ) {
     return 'manual';

@@ -1,13 +1,22 @@
 import type { Element } from 'domhandler';
-import { Breakpoint, classWithBreakpoint, flexLayoutAttribute } from '../../util/breakpoint';
-import { angularInput, unboundName, type DirectiveGroup, groupDirectives } from '../../util/flex-layout';
+import { Breakpoint, classWithBreakpoint, flexLayoutAttribute, SCREEN_ALIASES } from '../../util/breakpoint';
+import {
+  angularInput,
+  unboundName,
+  type DirectiveGroup,
+  type DirectiveGroups,
+  gridContainers,
+  isGridContainer,
+  isGridItem,
+  groupDirectives,
+} from '../../util/flex-layout';
 import { addBinding, addClasses, decodedValue, layoutUtility, normalizedStyle } from '../../util/html';
 import { parseLayout } from '../flex/layout/layout';
 import { isLiteral } from '../literals';
 import { utilityName } from '../../util/tailwind';
 
 const visibilityInput = /^(?:\[|bind-)?fx(?:Hide|Show)(?:\.|\]|$)/;
-const displayInputs = ['fxShow', 'fxHide', 'fxLayout', 'fxLayoutAlign', 'gdRows', 'gdColumns', 'gdGap'] as const;
+const displayInputs = ['fxShow', 'fxHide', 'fxLayout', 'fxLayoutAlign', ...gridContainers] as const;
 export const displayUtility =
   /^(?:hidden|block|inline(?:-block|-flex|-grid|-table)?|flex|grid|flow-root|contents|list-item|table(?:-(?:cell|caption|row|column|(?:row|column|header|footer)-group))?)$/;
 
@@ -22,12 +31,13 @@ export function originalDisplay(element: Element): string | undefined {
   ) {
     return;
   }
+  if (/(?:^|;)\s*all\s*:/i.test(normalizedStyle(style))) return 'manual';
   const declarations = normalizedStyle(style)
     .split(';')
     .filter(part => /^\s*display\s*:/i.test(part));
   let mode;
   for (const token of decodedValue(classes).split(/\s+/)) {
-    if (token.includes('[display:')) return 'manual';
+    if (/\[(?:display|all):/i.test(token)) return 'manual';
     const normalized = layoutUtility(element, token);
     const name = utilityName(normalized);
     if (!displayUtility.test(name)) continue;
@@ -48,7 +58,7 @@ function expectedLayout(attrs: Element['attribs'], grid: boolean) {
     expected.add(base.flex);
     expected.add(base.direction);
     if (base.wrap) expected.add(base.wrap);
-  } else if (grid && ('gdColumns' in attrs || 'gdRows' in attrs || 'gdGap' in attrs)) {
+  } else if (grid && gridContainers.some(name => name in attrs)) {
     const inline = Object.entries(attrs).find(([key, value]) =>
       /^(?:\[|bind-)?gdInline\]?$/.test(angularInput(key, value)),
     );
@@ -66,23 +76,27 @@ function expectedLayout(attrs: Element['attribs'], grid: boolean) {
 export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', visibility = false) {
   const attrs = element.attribs;
   const grid = family === 'grid';
-  const align = !grid && Object.keys(attrs).some(key => /^fxLayoutAlign(?:\.|$)/.test(key));
+  const align = Object.keys(attrs).some(key =>
+    grid ? /^gdAlign(?:Rows|Columns)(?:\.|$)/.test(key) : /^fxLayoutAlign(?:\.|$)/.test(key),
+  );
   const expected = expectedLayout(attrs, grid);
 
   function conflict(token: string, bound: boolean) {
-    if (/\[display:/i.test(token)) return true;
-    if (align && /\[(?:justify-content|align-(?:items|content)|place-(?:items|content)):/i.test(token)) return true;
+    if (/\[(?:display|all):/i.test(token)) return true;
+    if (align && /\[(?:justify-content|(?:align|place)-(?:items|content)):/i.test(token)) return true;
+    if (align && grid && /\[justify-items:/i.test(token)) return true;
     if (grid ? /\[(?:grid[\w-]*|(?:row-|column-)?gap):/i.test(token) : /\[flex-(?:direction|flow|wrap):/i.test(token)) {
       return true;
     }
     const normalized = layoutUtility(element, token);
     const name = utilityName(normalized);
     if (align && /^(?:justify-(?!items-|self-)|items-|content-|place-(?:items|content)-)/.test(name)) return true;
+    if (align && grid && name.startsWith('justify-items-')) return true;
     if (displayUtility.test(name)) {
       // Static visibility already restores a known display with !important.
       if (visibility && !bound) return false;
     } else if (grid) {
-      return /^(?:grid-(?:cols|rows)-|gap-)/.test(name);
+      return /^(?:grid-(?:cols|rows|flow)-|gap-)/.test(name);
     } else if (!/^flex-(?:(?:row|col|wrap)(?:-reverse)?|nowrap)$/.test(name)) return false;
     return bound || !expected.has(normalized);
   }
@@ -93,15 +107,23 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
     if (input === 'class') {
       // Check quoted branches but leave an open-ended class list for review.
       const classes = decodedValue(value);
+      if (grid && classes.includes('{{')) return true;
       if (/(?:^|\s)\{\{[^'"`{}]+\}\}(?:\s|$)/.test(classes)) return true;
       return classes.split(/[\s'"`]+/).some(token => conflict(token, false));
     }
     if (input === 'style') {
       const style = normalizedStyle(value);
-      if (style.includes('{{') || (!visibility && /(?:^|;)\s*display\s*:/i.test(style))) return true;
-      if (align && /(?:^|;)\s*(?:justify-content|align-(?:items|content)|place-(?:items|content))\s*:/i.test(style)) {
+      if (
+        style.includes('{{') ||
+        /(?:^|;)\s*all\s*:/i.test(style) ||
+        (!visibility && /(?:^|;)\s*display\s*:/i.test(style))
+      ) {
         return true;
       }
+      if (align && /(?:^|;)\s*(?:justify-content|(?:align|place)-(?:items|content))\s*:/i.test(style)) {
+        return true;
+      }
+      if (align && grid && /(?:^|;)\s*justify-items\s*:/i.test(style)) return true;
       return grid
         ? /(?:^|;)\s*(?:grid[\w-]*|(?:row-|column-)?gap)\s*:/i.test(style)
         : /(?:^|;)\s*flex-(?:direction|wrap|flow)\s*:/i.test(style);
@@ -109,10 +131,11 @@ export function hasLayoutConflict(element: Element, family: 'flex' | 'grid', vis
     if (/^(?:hidden|ngClass|ngStyle)(?:\.|$)/.test(name)) return true;
     if (input === name && !value.includes('{{')) return false;
     if (name.startsWith('class.')) return conflict(name.slice(6), true);
-    if (/^(?:className|(?:attr\.)?(?:hidden|class|style)|style\.display)$/.test(name)) return true;
-    if (align && /^style\.(?:justify-?content|align-?(?:items|content)|place-?(?:items|content))$/i.test(name)) {
+    if (/^(?:className|(?:attr\.)?(?:hidden|class|style)|style\.(?:display|all))$/.test(name)) return true;
+    if (align && /^style\.(?:justify-?content|(?:align|place)-?(?:items|content))$/i.test(name)) {
       return true;
     }
+    if (align && grid && /^style\.justify-?items$/i.test(name)) return true;
     return grid
       ? /^style\.(?:grid|gap|(?:row|column)-?gap)/i.test(name)
       : /^style\.flex-?(?:direction|wrap|flow)$/i.test(name);
@@ -125,17 +148,19 @@ export function needsManualDisplay(element: Element): boolean {
   const inline = attrs.some(([name]) => /^(?:\[|bind-)?gdInline(?:\.|\]|$)/.test(name));
   if (inline && attrs.some(([name]) => /^(?:\[|bind-)?fxLayout/.test(name))) return true;
   const flex = attrs.some(([name]) => /^(?:\[|bind-)?fxLayout(?:Align)?(?:\.|\]|$)/.test(name));
-  const grid = attrs.some(([name]) => /^(?:\[|bind-)?gd(?:Rows|Columns|Gap)(?:\.|\]|$)/.test(name));
+  const grid = attrs.some(([name]) => isGridContainer(unboundName(name)));
   if (flex && (grid || hasLayoutConflict(element, 'flex', !!inputs.length))) return true;
   // gdInline owners run the same check in grouped conversion so unrelated
   // attributes can still migrate when that particular group is preserved.
   if (grid && !inline && hasLayoutConflict(element, 'grid', !!inputs.length)) return true;
   if (!inputs.length) return false;
 
+  const groups = groupDirectives(element.attribs);
+  if (flex && dependsOnInitialLayout(groups)) return true;
   const dynamic = inputs.some(([name, value]) => !name.startsWith('fx') || value.includes('{{'));
   // Avoid replacing just one of two inputs that control display.
   if (dynamic) {
-    for (const group of groupDirectives(element.attribs).values()) {
+    for (const group of groups.values()) {
       if (displayInputs.some(name => group[name] !== undefined && isLiteral(name, group[name]))) return true;
     }
   }
@@ -144,9 +169,10 @@ export function needsManualDisplay(element: Element): boolean {
     attrs.some(([key, value]) => {
       const name = unboundName(key);
       const bound = key !== name || value.includes('{{');
-      if (/^(?:fxLayout|gd(?:Rows|Columns|Gap))/.test(name)) return (bound && !dynamic) || /\binline\b/i.test(value);
+      if (isGridContainer(name)) return bound && !dynamic;
+      if (name.startsWith('fxLayout')) return (bound && !dynamic) || /\binline\b/i.test(value);
       if (/^(?:hidden|ngClass|ngStyle)(?:\.|$)/.test(name)) return true;
-      return bound && /^(?:attr\.)?(?:hidden|style(?:\.display)?|className|class(?:\..+)?)$/.test(name);
+      return bound && /^(?:attr\.)?(?:hidden|style(?:\.(?:display|all))?|className|class(?:\..+)?)$/.test(name);
     })
   );
 }
@@ -156,7 +182,7 @@ export function convertBoundVisibility(element: Element): void {
   let binding;
   for (const [key, value] of Object.entries(element.attribs)) {
     const name = angularInput(key, value);
-    if (/^(?:\[|bind-)?(?:fxLayout|gd[A-Z])/.test(name)) return;
+    if (/^(?:\[|bind-)?(?:fxLayout|gd[A-Z])/.test(name) && !isGridItem(name)) return;
     if (!visibilityInput.test(name)) continue;
     if (binding || !/^(?:\[fx(?:Hide|Show)\]|bind-fx(?:Hide|Show))$/.test(name)) return;
     binding = { key, show: name.includes('Show'), expression: value.trim() };
@@ -190,11 +216,30 @@ function visibility(group: DirectiveGroup) {
   if (group.fxHide !== undefined) return group.fxHide === 'false';
 }
 
+// ShowHideDirective captures the initial display. A responsive-only flex
+// layout can therefore restore flex outside its own range, even in print.
+function dependsOnInitialLayout(groups: DirectiveGroups) {
+  const base = groups.get(undefined) ?? {};
+  if (base.fxLayout !== undefined || base.fxLayoutAlign !== undefined) return false;
+  for (const aliases of [...Object.values(SCREEN_ALIASES), ['print'] as const]) {
+    let visible = visibility(base) ?? true;
+    let layout = false;
+    for (const alias of aliases) {
+      const group = groups.get(alias);
+      if (!group) continue;
+      visible = visibility(group) ?? visible;
+      layout ||= group.fxLayout !== undefined || group.fxLayoutAlign !== undefined;
+    }
+    if (!layout && visible) return true;
+  }
+  return false;
+}
+
 function display(group: DirectiveGroup) {
   if (group.fxLayout !== undefined) {
     return parseLayout(group.fxLayout).flex;
   }
-  if (group.gdColumns !== undefined || group.gdRows !== undefined || group.gdGap !== undefined) return 'grid';
+  if (gridContainers.some(name => group[name] !== undefined)) return 'grid';
   if (group.fxLayoutAlign !== undefined) return 'flex';
 }
 
@@ -220,7 +265,8 @@ export function convertDisplay(
 
   // A normal utility cannot override an inline declaration. When showing,
   // keep the existing display unless a base hide or layout needs overriding.
-  if (!previousDisplay || hidden || current || baseDisplay || baseVisible === false) {
+  // Print can also match a width query that hides the element.
+  if (!previousDisplay || hidden || current || baseDisplay || baseVisible === false || breakpoint === 'print') {
     const token = (previousDisplay ? '!' : '') + (hidden ? 'hidden' : mode);
     addClasses(element, classWithBreakpoint(token, breakpoint));
   }
