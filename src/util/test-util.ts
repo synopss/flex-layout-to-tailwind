@@ -1,18 +1,7 @@
-import { convertFile } from '../converter/converter';
-import { loadHtml } from './cheerio';
+import { transformTemplate } from '../converter/transform';
 
-export function expectValidConversion(html: string, expectedClasses: string): void {
-  const $ = loadHtml(html);
-  const element = $('div');
-
-  convertFile($);
-  expect(element.hasClass(expectedClasses)).toBeTruthy();
-}
-
-export function expectValidChildConversion(html: string, expectedClasses: string): void {
-  const $ = loadHtml(html);
-  const element = $('div');
-
-  convertFile($);
-  expect(element.children().hasClass(expectedClasses)).toBeTruthy();
+export function expectDivClasses(attributes: string, classes: string) {
+  const result = transformTemplate(`<div ${attributes}></div>`);
+  expect(result).toEqual({ html: `<div class="${classes}"></div>`, warnings: [] });
+  expect(transformTemplate(result.html)).toEqual(result);
 }

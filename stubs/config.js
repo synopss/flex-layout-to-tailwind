@@ -1,50 +1,20 @@
 module.exports = {
-  content: ['./src/**/*.{html,ts}'],
+  content: ['./src/**/*.{[hH][tT][mM],[hH][tT][mM][lL],ts}'],
   theme: {
     screens: {
-      xs: {
-        max: '599px',
-      },
-      sm: {
-        min: '600px',
-        max: '959px',
-      },
-      md: {
-        min: '960px',
-        max: '1279px',
-      },
-      lg: {
-        min: '1280px',
-        max: '1919px',
-      },
-      xl: {
-        min: '1920px',
-        max: '5000px',
-      },
-      'lt-sm': {
-        max: '599px',
-      },
-      'lt-md': {
-        max: '959px',
-      },
-      'lt-lg': {
-        max: '1279px',
-      },
-      'lt-xl': {
-        max: '1919px',
-      },
-      'gt-xs': {
-        min: '600px',
-      },
-      'gt-sm': {
-        min: '960px',
-      },
-      'gt-md': {
-        min: '1280px',
-      },
-      'gt-lg': {
-        min: '1920px',
-      },
+      xs: { raw: 'screen and (min-width: 0px) and (max-width: 599.98px)' },
+      sm: { raw: 'screen and (min-width: 600px) and (max-width: 959.98px)' },
+      md: { raw: 'screen and (min-width: 960px) and (max-width: 1279.98px)' },
+      lg: { raw: 'screen and (min-width: 1280px) and (max-width: 1919.98px)' },
+      xl: { raw: 'screen and (min-width: 1920px) and (max-width: 4999.98px)' },
+      'lt-sm': { raw: 'screen and (max-width: 599.98px)' },
+      'lt-md': { raw: 'screen and (max-width: 959.98px)' },
+      'lt-lg': { raw: 'screen and (max-width: 1279.98px)' },
+      'lt-xl': { raw: 'screen and (max-width: 1919.98px)' },
+      'gt-xs': { raw: 'screen and (min-width: 600px)' },
+      'gt-sm': { raw: 'screen and (min-width: 960px)' },
+      'gt-md': { raw: 'screen and (min-width: 1280px)' },
+      'gt-lg': { raw: 'screen and (min-width: 1920px)' },
     },
     extend: {},
   },

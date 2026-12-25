@@ -1,40 +1,27 @@
-import chalk from 'chalk';
-import fs from 'fs';
-import { createSpinner } from 'nanospinner';
-import path from 'path';
-import { shouldIgnore } from '../util/gitignore';
-import { logger } from '../util/logger';
-import { isSupportedFileExtension, migrateFile } from './file-migrator';
+import { readdirSync } from 'node:fs';
+import { join } from 'node:path';
+import ignore from 'ignore';
+import { readOptional } from './file-migrator';
 
-let baseFolder: string;
+const excluded = new Set(['.git', 'node_modules', 'dist', 'coverage', '.angular', '.nx']);
 
-export async function migrateFolder(folderPath: string, isRecursive: boolean = false): Promise<void> {
-  if (!isRecursive) {
-    baseFolder = folderPath;
-  }
-  const folderPathBaseName = path.basename(folderPath);
-  const spinner = createSpinner(`Migrating 📂: ${chalk.bold(folderPathBaseName)}`).start();
+export function* projectFiles(root: string, skipped: string[]) {
+  const rules = ignore().add(readOptional(root, '.gitignore') ?? '');
 
-  const filesAndDirectories = await fs.promises.readdir(folderPath);
-
-  for (const itemPath of filesAndDirectories) {
-    const currentPath = path.join(folderPath, itemPath);
-    const stats = fs.statSync(currentPath);
-    logger.debug(`Processing ${itemPath}`);
-
-    if (shouldIgnore(baseFolder, currentPath)) {
-      logger.debug(`Ignoring ${currentPath}`);
-      continue;
-    }
-
-    if (stats.isFile()) {
-      if (isSupportedFileExtension(path.extname(currentPath))) {
-        await migrateFile(currentPath);
+  function* walk(directory: string): Generator<string> {
+    const entries = readdirSync(join(root, directory), { withFileTypes: true });
+    entries.sort((a, b) => a.name.localeCompare(b.name, 'en'));
+    for (const entry of entries) {
+      const file = directory + entry.name;
+      const path = entry.isDirectory() ? file + '/' : file;
+      if (entry.isSymbolicLink() || excluded.has(entry.name) || rules.ignores(path)) {
+        skipped.push(path);
+      } else if (entry.isDirectory()) {
+        yield* walk(path);
+      } else if (entry.isFile()) {
+        yield file;
       }
-    } else if (stats.isDirectory()) {
-      await migrateFolder(currentPath, true);
     }
   }
-
-  spinner.success({ text: `Migrated 📂: ${chalk.bold(folderPathBaseName)}` });
+  yield* walk('');
 }

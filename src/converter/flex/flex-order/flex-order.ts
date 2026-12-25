@@ -1,38 +1,22 @@
-import { Cheerio, Element } from 'cheerio';
+import { type Element } from 'domhandler';
+import { addClasses } from '../../../util/html';
 import { Breakpoint, classWithBreakpoint, flexLayoutAttribute } from '../../../util/breakpoint';
 
 export function convertFxFlexOrderToTailwind(
-  $element: Cheerio<Element>,
+  element: Element,
   value: string,
   breakpoint: Breakpoint | undefined,
 ): void {
-  const classValue = validateFxFlexOrderValue(value);
-
-  $element
-    .addClass(classWithBreakpoint(classValue, breakpoint))
-    .removeAttr(flexLayoutAttribute('fxFlexOrder', breakpoint));
+  addClasses(element, classWithBreakpoint(orderClass(Number(value)), breakpoint));
+  delete element.attribs[flexLayoutAttribute('fxFlexOrder', breakpoint)];
 }
 
-function validateFxFlexOrderValue(value: string): string {
-  const numberValue = parseInt(value);
+function orderClass(order: number): string {
+  if (order === 0) return 'order-none';
+  if (order === 9999) return 'order-last';
+  if (order === -9999) return 'order-first';
 
-  if (!numberValue || numberValue === 0) {
-    return 'order-none';
-  }
-  if (numberValue === 9999) {
-    return 'order-last';
-  }
-  if (numberValue === -9999) {
-    return 'order-first';
-  }
-  if (numberValue < 0 && numberValue >= -12) {
-    return `-order-${Math.abs(numberValue)}`;
-  }
-  if (numberValue < -12) {
-    return `-order-[${Math.abs(numberValue)}]`;
-  }
-  if (numberValue > 12) {
-    return `order-[${numberValue}]`;
-  }
-  return `order-${numberValue}`;
+  const magnitude = Math.abs(order);
+  const size = magnitude <= 12 ? magnitude : `[${magnitude}]`;
+  return `${order < 0 ? '-' : ''}order-${size}`;
 }

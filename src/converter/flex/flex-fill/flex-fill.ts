@@ -1,5 +1,8 @@
-import { Cheerio, Element } from 'cheerio';
+import { type Element } from 'domhandler';
+import { addClasses } from '../../../util/html';
 
-export function convertFxFlexFillToTailwind($element: Cheerio<Element>): void {
-  $element.addClass('h-full w-full min-h-full min-w-full').removeAttr('fxFlexFill').removeAttr('fxFill');
+export function convertFxFlexFillToTailwind(element: Element): void {
+  addClasses(element, 'h-full w-full min-h-full min-w-full');
+  delete element.attribs['fxFlexFill'];
+  delete element.attribs['fxFill'];
 }
