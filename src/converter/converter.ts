@@ -21,11 +21,8 @@ export function convertFile(elements: Element[]) {
   for (const element of elements) {
     // Keep interdependent layout directives together so Angular still controls
     // display, order and offsets. The transformer reports their attributes.
-    if (
-      (element.parent && 'attribs' in element.parent && manual.has(element.parent)) ||
-      needsManualGap(element) ||
-      needsManualDisplay(element)
-    ) {
+    const parentRequiresReview = element.parent && 'attribs' in element.parent && manual.has(element.parent);
+    if (parentRequiresReview || needsManualGap(element) || needsManualDisplay(element)) {
       manual.add(element);
       continue;
     }

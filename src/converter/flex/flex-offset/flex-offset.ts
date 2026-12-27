@@ -15,12 +15,17 @@ export function convertFxFlexOffsetToTailwind(
   offset?: string,
   base?: string,
 ): void {
-  const initial = margin(layouts.get(undefined)?.direction);
-  const active = margin(layouts.get(breakpoint)?.direction ?? layouts.get(undefined)?.direction);
-  if (offset === undefined && (base === undefined || active === initial)) return;
+  const baseDirection = layouts.get(undefined)?.direction;
+  const initial = margin(baseDirection);
+  const active = margin(layouts.get(breakpoint)?.direction ?? baseDirection);
+  const changedAxis = base !== undefined && initial !== active;
+  if (offset === undefined && !changedAxis) return;
+
+  // Flex-Layout interprets a unitless offset as a percentage.
   const value = offset ?? base ?? '';
-  const size = value ? toTailwindValue(/\d$/.test(value) ? value + '%' : value) : '0';
-  const reset = base !== undefined && initial !== active ? initial + '-0' : '';
+  const length = /\d$/.test(value) ? value + '%' : value;
+  const size = length ? toTailwindValue(length) : '0';
+  const reset = changedAxis ? initial + '-0' : '';
   addClasses(element, classesWithBreakpoint(`${reset} ${active}-${size}`, breakpoint));
   delete element.attribs[flexLayoutAttribute('fxFlexOffset', breakpoint)];
 }

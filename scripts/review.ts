@@ -14,11 +14,9 @@ const markdown = (dir: string) =>
   readdirSync(dir)
     .filter(name => name.endsWith('.md'))
     .map(name => join(dir, name));
-for (const file of [
-  ...markdown('.'),
-  ...markdown('docs'),
-  ...readdirSync('.agents/skills').map(name => join('.agents/skills', name, 'SKILL.md')),
-]) {
+const skills = readdirSync('.agents/skills').map(name => join('.agents/skills', name, 'SKILL.md'));
+const documents = [...markdown('.'), ...markdown('docs'), ...skills];
+for (const file of documents) {
   for (const [, target] of read(file).matchAll(/\]\(([^)]+)\)/g)) {
     if (/^(?:[a-z]+:|#|\/)/i.test(target)) continue;
     if (!existsSync(resolve(dirname(file), target.split('#')[0]))) errors.push(`${file}: missing ${target}`);
@@ -33,14 +31,15 @@ const packed = execFileSync(process.execPath, [npm, 'pack', '--dry-run', '--json
 });
 const [{ files, size }]: { files: { path: string }[]; size: number }[] = JSON.parse(packed);
 const names = files.map(file => file.path);
-for (const expected of [
+const requiredFiles = [
   'dist/main.js',
   'dist/converter/transform.js',
   'stubs/config.js',
   'stubs/tailwind.config.js',
   'stubs/tailwind.config.cjs',
   'stubs/tailwind.config.ts',
-]) {
+];
+for (const expected of requiredFiles) {
   if (!names.includes(expected)) errors.push(`Missing package file: ${expected}`);
 }
 for (const name of names) {

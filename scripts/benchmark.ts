@@ -18,22 +18,17 @@ try {
     assert.deepEqual(report.warnings, []);
     return Math.round(elapsed);
   };
-  run();
+  run(); // Warm up the converter before collecting timings.
   const samples = Array.from({ length: 10 }, run).sort((a, b) => a - b);
-  console.log(
-    JSON.stringify(
-      {
-        node: process.version,
-        files,
-        samplesMs: samples,
-        medianMs: (samples[4] + samples[5]) / 2,
-        p90Ms: samples[8],
-        peakRssKiB: process.resourceUsage().maxRSS,
-      },
-      null,
-      2,
-    ),
-  );
+  const report = {
+    node: process.version,
+    files,
+    samplesMs: samples,
+    medianMs: (samples[4] + samples[5]) / 2,
+    p90Ms: samples[8],
+    peakRssKiB: process.resourceUsage().maxRSS,
+  };
+  console.log(JSON.stringify(report, null, 2));
 } finally {
   rmSync(root, { recursive: true, force: true });
 }

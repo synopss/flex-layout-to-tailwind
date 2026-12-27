@@ -35,14 +35,10 @@ function parentLayouts(element: Element) {
   return layouts;
 }
 
-const sizing = ['fxFlex', 'fxGrow', 'fxShrink'] as const;
-const display = ['fxLayout', 'fxLayoutAlign', 'fxLayoutGap', 'fxShow', 'fxHide', ...gridContainers] as const;
+const sizingInputs = ['fxFlex', 'fxGrow', 'fxShrink'] as const;
+const displayInputs = ['fxLayout', 'fxLayoutAlign', 'fxLayoutGap', 'fxShow', 'fxHide', ...gridContainers] as const;
 
-// A retained Angular input writes inline styles that can override a migrated
-// breakpoint. Keep all aliases of the same input, including related owners
-// that write display or supply the direction for gap spacing.
-function preserveDependencies(element: Element, groups: DirectiveGroups) {
-  preserveStyleConflicts(element, groups);
+function unsupportedInputs(element: Element, groups: DirectiveGroups) {
   const manual = new Set<FlexLayoutAttribute>();
   for (const [key, value] of Object.entries(element.attribs)) {
     const input = angularInput(key, value);
@@ -54,30 +50,42 @@ function preserveDependencies(element: Element, groups: DirectiveGroups) {
     }
     const directive = FLEX_LAYOUT_ATTRIBUTES.find(attribute => attribute === name);
     if (!directive) continue;
-    const bp = FLEX_LAYOUT_BREAKPOINTS.find(breakpoint => breakpoint === alias);
-    const literal = groups.get(bp)?.[directive];
-    if (input !== flexLayoutAttribute(directive, bp) || literal === undefined || !isLiteral(directive, literal)) {
+    const breakpoint = FLEX_LAYOUT_BREAKPOINTS.find(candidate => candidate === alias);
+    const literal = groups.get(breakpoint)?.[directive];
+    if (
+      input !== flexLayoutAttribute(directive, breakpoint) ||
+      literal === undefined ||
+      !isLiteral(directive, literal)
+    ) {
       manual.add(directive);
     }
   }
-  if (
-    sizing.some(name => manual.has(name)) ||
-    ([...groups.values()].some(group => group.fxFlex !== undefined) && preserveSizing(element))
-  ) {
-    for (const name of sizing) manual.add(name);
-  }
-  // The grid and visibility directives both write inline display. Either
-  // one can win after a resize. A single visibility alias can also have
-  // two competing inputs, whose winner depends on Angular's input order.
+  return manual;
+}
+
+function hasDisplayConflict(groups: DirectiveGroups) {
   const values = [...groups.values()];
-  const grid = values.some(group => gridContainers.some(name => group[name] !== undefined));
-  const visibility = values.some(group => group.fxShow !== undefined || group.fxHide !== undefined);
-  if (
-    display.some(name => manual.has(name)) ||
-    (grid && (visibility || needsManualGridDisplay(groups))) ||
-    values.some(group => group.fxShow !== undefined && group.fxHide !== undefined)
-  ) {
-    for (const name of display) manual.add(name);
+  // Both inputs target the same alias. The winner depends on Angular's input order.
+  if (values.some(group => group.fxShow !== undefined && group.fxHide !== undefined)) return true;
+
+  // Grid and visibility both write inline display. Either can win after a resize.
+  const hasGrid = values.some(group => gridContainers.some(name => group[name] !== undefined));
+  if (!hasGrid) return false;
+  const hasVisibility = values.some(group => group.fxShow !== undefined || group.fxHide !== undefined);
+  return hasVisibility || needsManualGridDisplay(groups);
+}
+
+// A retained input can override a migrated breakpoint with inline styles.
+// Keep every alias of related inputs together, including the direction used for gaps.
+function preserveDependencies(element: Element, groups: DirectiveGroups) {
+  preserveStyleConflicts(element, groups);
+  const manual = unsupportedInputs(element, groups);
+  const hasFlex = [...groups.values()].some(group => group.fxFlex !== undefined);
+  if (sizingInputs.some(name => manual.has(name)) || (hasFlex && preserveSizing(element))) {
+    for (const name of sizingInputs) manual.add(name);
+  }
+  if (displayInputs.some(name => manual.has(name)) || hasDisplayConflict(groups)) {
+    for (const name of displayInputs) manual.add(name);
   }
   if (manual.has('fxFill') || manual.has('fxFlexFill')) {
     manual.add('fxFill');
@@ -105,6 +113,10 @@ export function resolveGroups(element: Element) {
   const overlap = ranges.some(aliases => aliases.filter(key => groups.has(key) || layouts.has(key)).length > 1);
   if (!overlap) return { groups, layouts };
 
+  return expandOverlappingAliases(element, groups, layouts);
+}
+
+function expandOverlappingAliases(element: Element, groups: DirectiveGroups, layouts: ParentLayouts) {
   const resolved: DirectiveGroups = new Map();
   const expanded: ParentLayouts = new Map();
   const base = groups.get(undefined);
@@ -114,7 +126,7 @@ export function resolveGroups(element: Element) {
   if (print) resolved.set('print', print);
   const baseLayout = layouts.get(undefined);
   if (baseLayout) expanded.set(undefined, baseLayout);
-  for (const aliases of ranges) {
+  for (const aliases of Object.values(SCREEN_ALIASES)) {
     const screen = aliases[aliases.length - 1];
     const group: DirectiveGroup = {};
     for (const key of aliases) {

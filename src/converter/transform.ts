@@ -5,13 +5,13 @@ import { angularInput, unboundName } from '../util/flex-layout';
 import { convertFile } from './converter';
 import { maskExpressions } from './mask-expressions';
 
-const directive = /^(?:(?:fx|gd)[A-Z][\w-]*(?:\.[\w-]+)*|(?:ngClass|ngStyle|imgSrc)\.[\w-]+)$/;
+const reviewableDirective = /^(?:(?:fx|gd)[A-Z][\w-]*(?:\.[\w-]+)*|(?:ngClass|ngStyle|imgSrc)\.[\w-]+)$/;
 
 function needsReview(element: Element, name: string, value: string) {
   const input = unboundName(angularInput(name, value));
   // Flex-Layout's ImgSrcDirective matches img[src.xs], etc. Ordinary
   // src, ngClass and ngStyle inputs don't require the library.
-  return directive.test(input) || (/^img$/i.test(element.name) && /^src\.[\w-]+$/.test(input));
+  return reviewableDirective.test(input) || (/^img$/i.test(element.name) && /^src\.[\w-]+$/.test(input));
 }
 
 // Inspect literal markup without evaluating inline template expressions.
@@ -26,9 +26,8 @@ export function hasInlineResponsiveInputs(source: string) {
   for (const [tag] of markup.matchAll(tags)) {
     if (!responsive.test(tag)) continue;
     const [element] = templateElements(loadHtml(tag));
-    if (element && Object.entries(element.attribs).some(([name, value]) => needsReview(element, name, value))) {
-      return true;
-    }
+    if (!element) continue;
+    if (Object.entries(element.attribs).some(([name, value]) => needsReview(element, name, value))) return true;
   }
   return false;
 }
@@ -67,8 +66,8 @@ function appendClasses(match: RegExpExecArray, before: string, after: string): E
   return { start, end, replacement: `${whitespace}class="${before}${suffix}"` };
 }
 
-// Replay edits at the original offsets, leaving unrelated attributes intact.
-function editTag(html: string, element: Element, before: Record<string, string>, edits: Edit[]): boolean {
+// Use original offsets. A duplicate or missing attribute invalidates the entire plan.
+function planTagEdits(html: string, element: Element, before: Record<string, string>, edits: Edit[]): boolean {
   const after = element.attribs;
   const removed = new Set(Object.keys(before).filter(name => !(name in after)));
   if (!removed.size && before.class === after.class) return true;
@@ -104,6 +103,17 @@ function editTag(html: string, element: Element, before: Record<string, string>,
   return !removed.size && (before.class === undefined || seen.has('class'));
 }
 
+// Edits are collected in source order. Copy everything between them verbatim.
+function applyEdits(html: string, edits: Edit[]) {
+  let cursor = 0;
+  let output = '';
+  for (const { start, end, replacement } of edits) {
+    output += html.slice(cursor, start) + replacement;
+    cursor = end;
+  }
+  return output + html.slice(cursor);
+}
+
 export function transformTemplate(html: string, prefix?: TailwindPrefix): { html: string; warnings: string[] } {
   const masked = maskExpressions(html);
   if (masked === undefined) return { html, warnings: ['Unbalanced Angular expression. Template left unchanged.'] };
@@ -115,20 +125,12 @@ export function transformTemplate(html: string, prefix?: TailwindPrefix): { html
   const edits: Edit[] = [];
   for (const [index, element] of elements.entries()) {
     for (const [name, value] of Object.entries(element.attribs)) {
-      if (needsReview(element, name, value)) {
-        warnings.add(`Manual migration required for ${name}`);
-      }
+      if (needsReview(element, name, value)) warnings.add(`Manual migration required for ${name}`);
     }
-    if (!editTag(html, element, originals[index], edits)) {
+    if (!planTagEdits(html, element, originals[index], edits)) {
       return { html, warnings: ['Ambiguous attributes. Template left unchanged.'] };
     }
   }
 
-  let cursor = 0;
-  let output = '';
-  for (const { start, end, replacement } of edits) {
-    output += html.slice(cursor, start) + replacement;
-    cursor = end;
-  }
-  return { html: output + html.slice(cursor), warnings: [...warnings] };
+  return { html: applyEdits(html, edits), warnings: [...warnings] };
 }

@@ -1,6 +1,12 @@
 import type { Element } from 'domhandler';
-import { angularInput, unboundName, type DirectiveGroups, gridItems } from '../util/flex-layout';
-import { decodedValue, hasProjectedClasses, conflictUtility, normalizedStyle } from '../util/html';
+import {
+  angularInput,
+  unboundName,
+  type DirectiveGroups,
+  type FlexLayoutAttribute,
+  gridItems,
+} from '../util/flex-layout';
+import { decodedValue, hasProjectedClasses, conflictUtility, normalizedStyle, styleProperties } from '../util/html';
 import { hasSpacingConflict } from './flex/layout-gap/spacing-conflicts';
 
 // Flex-Layout writes inline properties. Existing styles can win again when
@@ -33,37 +39,38 @@ const rules = {
   },
 };
 
-function conflicts(element: Element, rule: (typeof rules)[keyof typeof rules]) {
+type StyleRule = { css: RegExp; token: RegExp };
+
+function conflicts(element: Element, rule: StyleRule) {
+  function conflictsWithClass(token: string) {
+    const utility = conflictUtility(element, token);
+    return /(?:^|:)!?\[all:/i.test(utility) || rule.token.test(utility);
+  }
+
   return Object.entries(element.attribs).some(([key, value]) => {
     if (key === '[class]' && hasProjectedClasses(element)) return false;
     const input = angularInput(key, value);
     const name = unboundName(input);
     if (input === 'style') {
-      return (
-        value.includes('{{') ||
-        /(?:^|;)\s*all\s*:/i.test(normalizedStyle(value)) ||
-        normalizedStyle(value)
-          .split(';')
-          .some(part => rule.css.test(part.split(':', 1)[0].trim().toLowerCase()))
-      );
+      if (value.includes('{{')) return true;
+      const style = normalizedStyle(value);
+      if (/(?:^|;)\s*all\s*:/i.test(style)) return true;
+      return styleProperties(style).some(property => rule.css.test(property.toLowerCase()));
     }
     if (/^(?:style$|attr\.style$|ngStyle(?:\.|$))/.test(name)) return true;
     if (name.startsWith('style.')) {
       const property = name.split('.')[1].replace(/[A-Z]/g, c => '-' + c.toLowerCase());
       return property === 'all' || rule.css.test(property);
     }
+    if (name.startsWith('class.')) return conflictsWithClass(name.slice('class.'.length));
     if (!/^(?:class|ngClass)(?:\.|$)/.test(name)) return false;
-    const classes = decodedValue(value);
+
     // Open-ended lists can introduce competing utilities at runtime.
-    if (!name.startsWith('class.')) {
-      if (classes.includes('{{')) return true;
-      if (input !== name && !/^\s*(?:'[^'\\]*'|"[^"\\]*")\s*$/.test(classes)) return true;
-    }
-    const tokens = name.startsWith('class.') ? [name.slice(6)] : classes.split(/[\s'"`]+/);
-    return tokens.some(token => {
-      const utility = conflictUtility(element, token);
-      return /(?:^|:)!?\[all:/i.test(utility) || rule.token.test(utility);
-    });
+    const classes = decodedValue(value);
+    if (classes.includes('{{')) return true;
+    const quotedLiteral = /^\s*(?:'[^'\\]*'|"[^"\\]*")\s*$/;
+    if (input !== name && !quotedLiteral.test(classes)) return true;
+    return classes.split(/[\s'"`]+/).some(conflictsWithClass);
   });
 }
 
@@ -77,40 +84,39 @@ export function preserveStyleConflicts(element: Element, groups: DirectiveGroups
     return;
   }
 
-  const all = [...groups.values()];
-  const fill = names.some(name => /^(?:\[|bind-)?(?:fxFill|fxFlexFill)\]?$/.test(name));
-  if (all.some(group => group.fxFlexOffset !== undefined) && (fill || hasSpacingConflict(element, 'margin'))) {
-    for (const group of all) delete group.fxFlexOffset;
+  // Removing a directive from the conversion plan leaves it on the original tag.
+  const aliases = [...groups.values()];
+  function keepForReview(...directives: FlexLayoutAttribute[]) {
+    for (const group of aliases) {
+      for (const directive of directives) delete group[directive];
+    }
   }
+
+  const hasFill = names.some(name => /^(?:\[|bind-)?(?:fxFill|fxFlexFill)\]?$/.test(name));
+  const hasOffset = aliases.some(group => group.fxFlexOffset !== undefined);
+  if (hasOffset && (hasFill || hasSpacingConflict(element, 'margin'))) keepForReview('fxFlexOffset');
+
   const inputs = new Set(names.map(name => unboundName(name).split('.')[0]));
   // grid-area writes both axes, and both alignment directives write align-self.
   // Leave competing owners together even if only one is bound or responsive.
   if (inputs.has('gdArea') && (inputs.has('gdColumn') || inputs.has('gdRow'))) {
-    for (const group of all) {
-      delete group.gdArea;
-      delete group.gdColumn;
-      delete group.gdRow;
-    }
+    keepForReview('gdArea', 'gdColumn', 'gdRow');
   }
   if (inputs.has('gdGridAlign') && inputs.has('fxFlexAlign')) {
-    for (const group of all) {
-      delete group.gdGridAlign;
-      delete group.fxFlexAlign;
-    }
+    keepForReview('gdGridAlign', 'fxFlexAlign');
   }
+
   for (const name of ['fxFlexOrder', 'fxFlexAlign', ...gridItems] as const) {
-    if (all.some(group => group[name] !== undefined) && conflicts(element, rules[name])) {
-      for (const group of all) delete group[name];
-    }
+    if (!aliases.some(group => group[name] !== undefined)) continue;
+    if (conflicts(element, rules[name])) keepForReview(name);
   }
+
   const base = groups.get(undefined);
   // Sizing can clear fill's minimum dimensions, and fill can clear an
   // offset's margin. Preserve both owners even when one input is bound.
-  if (
-    base &&
-    fill &&
-    (names.some(name => /^(?:\[|bind-)?fxFlex(?:Offset)?(?:\.|\]|$)/.test(name)) || conflicts(element, rules.fxFill))
-  ) {
+  if (!base || !hasFill) return;
+  const hasSizingOrOffset = names.some(name => /^(?:\[|bind-)?fxFlex(?:Offset)?(?:\.|\]|$)/.test(name));
+  if (hasSizingOrOffset || conflicts(element, rules.fxFill)) {
     delete base.fxFlexFill;
     delete base.fxFill;
   }

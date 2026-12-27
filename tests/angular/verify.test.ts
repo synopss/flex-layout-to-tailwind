@@ -23,6 +23,11 @@ function migrate(project: string) {
   });
 }
 
+function compileStyles(project: string, from: string) {
+  const plugin = tailwind({ base: project, optimize: false });
+  return postcss([plugin]).process(readFileSync(from, 'utf8'), { from });
+}
+
 test.for([
   { stylesheet: '@import "tailwindcss";\n@import "tailwindcss" reference;', prefix: '' },
   { stylesheet: '@import "tailwindcss" theme(prefix(tw));', prefix: 'tw' },
@@ -47,9 +52,7 @@ test.for([
 
   const token = prefix ? prefix + ':gap-2' : 'gap-2';
   expect(readFileSync(template, 'utf8')).toContain(token);
-  const { css } = await postcss([tailwind({ base: project, optimize: false })]).process(readFileSync(from, 'utf8'), {
-    from,
-  });
+  const { css } = await compileStyles(project, from);
   for (const [min, max] of [
     [600, 959.98],
     [960, 1279.98],
@@ -70,26 +73,16 @@ test.for([
   expect(css).toMatch(/--spacing: 0\.25rem|var\(--spacing, 0\.25rem\)/);
 });
 
-test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 120_000 }, async t => {
-  const { project, src } = createProject(t);
-  cpSync(join(import.meta.dirname, 'fixture'), src, { recursive: true });
-  writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { '@angular/core': '^20.0.0' } }));
-  const importedStyle = 'url("data:text/css,.probe%7Bcolor%3Ared%7D")';
-  const preamble = `@charset "UTF-8";\n@import ${importedStyle};`;
-  const comment = '/*\n@import "tailwindcss";\n@config "../disabled.js";\n@tailwind base;\n*/';
-  writeFileSync(join(src, 'styles.css'), `${preamble}\n${comment}\nbody { color: black; }`);
-
+function compileComponent(project: string) {
   const ngc = resolve(import.meta.dirname, 'node_modules/@angular/compiler-cli', compiler.bin.ngc);
-  const compile = () =>
-    execFileSync(process.execPath, [ngc, '-p', 'src/tsconfig.json'], {
-      cwd: project,
-      stdio: 'inherit',
-      timeout: 60_000,
-    });
-  compile();
-  migrate(project);
+  execFileSync(process.execPath, [ngc, '-p', 'src/tsconfig.json'], {
+    cwd: project,
+    stdio: 'inherit',
+    timeout: 60_000,
+  });
+}
 
-  const html = readFileSync(join(src, 'card.html'), 'utf8');
+function expectMigratedTemplate(html: string) {
   expect(html).toContain('@let message = "<i fxHide>example</i>";');
   expect(html).not.toMatch(/\bfxLayout\b/i);
   expect(html).not.toMatch(/\b(?:fxFlex|fxGrow|fxShrink|gd[A-Z]\w*)\b/);
@@ -99,6 +92,20 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   expect(html).toContain('{{ label }}');
   const classes = html.match(/class="([^"]+)"/)?.[1]?.split(/\s+/);
   expect(classes?.sort()).toEqual(['card', 'flex', 'flex-row', 'xs:flex', 'xs:flex-col']);
+}
+
+test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 120_000 }, async t => {
+  const { project, src } = createProject(t);
+  cpSync(join(import.meta.dirname, 'fixture'), src, { recursive: true });
+  writeFileSync(join(project, 'package.json'), JSON.stringify({ dependencies: { '@angular/core': '^20.0.0' } }));
+  const importedStyle = 'url("data:text/css,.probe%7Bcolor%3Ared%7D")';
+  const preamble = `@charset "UTF-8";\n@import ${importedStyle};`;
+  const comment = '/*\n@import "tailwindcss";\n@config "../disabled.js";\n@tailwind base;\n*/';
+  writeFileSync(join(src, 'styles.css'), `${preamble}\n${comment}\nbody { color: black; }`);
+
+  compileComponent(project);
+  migrate(project);
+  expectMigratedTemplate(readFileSync(join(src, 'card.html'), 'utf8'));
 
   // Check that no migrated binding still requires a Flex-Layout owner.
   const component = join(src, 'card.ts');
@@ -106,7 +113,7 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
     component,
     readFileSync(component, 'utf8').replace('imports: [FlexItem, Grid, Visibility]', 'imports: []'),
   );
-  compile();
+  compileComponent(project);
 
   const read = (file: string) => readFileSync(join(project, file), 'utf8');
   expect(JSON.parse(read('package.json')).devDependencies.tailwindcss).toMatch(/^\^4\./);
@@ -114,9 +121,7 @@ test('builds a migrated Angular 20 component and Tailwind 4 styles', { timeout: 
   const stylesheet = read('src/styles.css');
   expect(stylesheet.startsWith(preamble)).toBe(true);
   expect(stylesheet).toContain(comment);
-  const { css, root } = await postcss([tailwind({ base: project, optimize: false })]).process(stylesheet, {
-    from: join(src, 'styles.css'),
-  });
+  const { css, root } = await compileStyles(project, join(src, 'styles.css'));
   // Browsers discard @imports emitted after generated style rules.
   const firstRule = root.nodes.find(
     node => node.type !== 'comment' && !(node.type === 'atrule' && node.name === 'charset'),

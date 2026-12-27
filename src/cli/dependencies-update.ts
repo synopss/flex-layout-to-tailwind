@@ -18,19 +18,27 @@ function spansMajors(version: string, major: number) {
     .some(({ semver, value }) => semver.major > major && semver.prerelease.length > 0 && value !== `<${next}-0`);
 }
 
+function selectTailwindMajor(installed?: string, angularVersion?: string, requested?: '3' | '4') {
+  if (!installed) {
+    if (requested) return Number(requested);
+    const angularMajor = minVersion(validRange(angularVersion) ?? '0')?.major ?? 0;
+    return angularMajor >= 19 ? 4 : 3;
+  }
+
+  const major = validRange(installed) ? minVersion(installed)?.major : undefined;
+  if ((major !== 3 && major !== 4) || (requested && Number(requested) !== major)) {
+    throw new Error('Unsupported or conflicting Tailwind version. Use --templates-only to keep setup unchanged.');
+  }
+  if (spansMajors(installed, major)) {
+    throw new Error('Tailwind version range spans multiple majors. Pin one major or use --templates-only.');
+  }
+  return major;
+}
+
 export function planPackages(before: string, changes: Change[], warnings: string[], requested?: '3' | '4') {
   const pkg: Manifest = JSON.parse(before);
   const dependency = (name: string) => pkg.dependencies?.[name] ?? pkg.devDependencies?.[name];
-  const installed = dependency('tailwindcss');
-  const current = installed && validRange(installed) ? minVersion(installed)?.major : undefined;
-  const angular = minVersion(validRange(dependency('@angular/core')) ?? '0')?.major ?? 0;
-  if (installed && ((current !== 3 && current !== 4) || (requested && Number(requested) !== current))) {
-    throw new Error('Unsupported or conflicting Tailwind version. Use --templates-only to keep setup unchanged.');
-  }
-  if (installed && current && spansMajors(installed, current)) {
-    throw new Error('Tailwind version range spans multiple majors. Pin one major or use --templates-only.');
-  }
-  const major = current || Number(requested) || (angular >= 19 ? 4 : 3);
+  const major = selectTailwindMajor(dependency('tailwindcss'), dependency('@angular/core'), requested);
   const addons =
     major === 4
       ? { tailwindcss: '^4.1.0', '@tailwindcss/postcss': '^4.1.0' }

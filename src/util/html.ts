@@ -37,6 +37,11 @@ export function normalizedStyle(raw: string): string {
   return decodedValue(raw).replace(/\/\*[\s\S]*?\*\//g, ' ');
 }
 
+// Keep the spelling of each property. Sizing and spacing use different case comparisons.
+export function styleProperties(style: string): string[] {
+  return style.split(';').map(declaration => declaration.split(':', 1)[0].trim());
+}
+
 export function loadHtml(html: string): Document {
   return parseDocument(html, {
     recognizeSelfClosing: true,
@@ -53,14 +58,8 @@ export function templateElements(document: Document): Element[] {
   const elements: Element[] = [];
   while (pending.length) {
     const node = pending.pop();
-    if (
-      !node ||
-      !isTag(node) ||
-      /^(script|style|textarea|title)$/i.test(node.name) ||
-      'ngNonBindable' in node.attribs
-    ) {
-      continue;
-    }
+    if (!node || !isTag(node)) continue;
+    if (/^(script|style|textarea|title)$/i.test(node.name) || 'ngNonBindable' in node.attribs) continue;
     elements.push(node);
     for (let i = node.children.length - 1; i >= 0; i--) {
       pending.push(node.children[i]);
@@ -74,7 +73,9 @@ export function templateElements(document: Document): Element[] {
 function staticClasses(value: string) {
   let cursor = 0;
   let literal = '';
-  for (let start = value.indexOf('{{'); start >= 0; start = value.indexOf('{{', cursor)) {
+  while (cursor < value.length) {
+    const start = value.indexOf('{{', cursor);
+    if (start === -1) break;
     const end = expressionEnd(value, start + 2, '}}');
     if (!end) return [];
     literal += value.slice(cursor, start) + '{{}}';

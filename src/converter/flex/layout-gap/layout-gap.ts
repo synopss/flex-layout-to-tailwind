@@ -14,6 +14,12 @@ const trailingMargin: Record<string, string> = {
   'flex-col-reverse': 'mt',
 };
 
+// A gap alone does not establish a flex container, even on a block host.
+function hasKnownLayout(group: DirectiveGroup) {
+  if (group.fxLayout !== undefined) return isLiteral('fxLayout', group.fxLayout);
+  return group.fxLayoutAlign !== undefined && isLiteral('fxLayoutAlign', group.fxLayoutAlign);
+}
+
 // Flex-Layout sorts visible children before adding margins. Native column-gap
 // follows visual order, but last-child cannot, and a reverse offset can occupy
 // the same margin as the gap even if we switch to native spacing.
@@ -38,27 +44,26 @@ export function needsManualGap(element: Element): boolean {
   if (names.some(name => /^(?:\[|bind-)fxLayout(?:\.|\]|$)/.test(name))) return true;
 
   const nativeGapConflict = hasSpacingConflict(element, 'gap');
-  let native = false;
-  const manual = Object.values(SCREEN_ALIASES).some(aliases => {
+  let usesNativeGap = false;
+  for (const aliases of Object.values(SCREEN_ALIASES)) {
     const active: DirectiveGroup = { ...groups.get(undefined) };
     for (const alias of aliases) Object.assign(active, groups.get(alias));
-    if (active.fxLayoutGap === undefined) return false;
+    if (active.fxLayoutGap === undefined) continue;
+    if (!hasKnownLayout(active)) return true;
 
-    // A gap alone does not establish a flex container, even on a block host.
-    if (active.fxLayout === undefined) {
-      if (active.fxLayoutAlign === undefined || !isLiteral('fxLayoutAlign', active.fxLayoutAlign)) return true;
-    } else if (!isLiteral('fxLayout', active.fxLayout)) return true;
-
-    const margins = !spacing(active.fxLayoutGap, active.fxLayout).startsWith('gap');
-    if (!margins) {
-      native = true;
-      if (nativeGapConflict) return true;
-    }
+    const usesMargins = !spacing(active.fxLayoutGap, active.fxLayout).startsWith('gap');
     const reverse = /-reverse/i.test(active.fxLayout ?? '');
-    if (!margins && !reverse) return false;
-    return element.children.some(child => isTag(child) && conflictsWithGap(element, child, aliases, margins, reverse));
-  });
-  return manual || hasChildSpacingConflict(element, 'margin', native);
+    if (!usesMargins) {
+      if (nativeGapConflict) return true;
+      usesNativeGap = true;
+      if (!reverse) continue;
+    }
+
+    for (const child of element.children) {
+      if (isTag(child) && conflictsWithGap(element, child, aliases, usesMargins, reverse)) return true;
+    }
+  }
+  return hasChildSpacingConflict(element, 'margin', usesNativeGap);
 }
 
 function spacing(value: string, layout = '') {

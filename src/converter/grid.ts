@@ -52,36 +52,43 @@ function alignmentClasses(columns: boolean, value: string) {
   if (!/^(?:start|end|center|stretch)$/.test(items)) return;
   // Tailwind uses flex-start/end for these utilities. Keep the exact grid
   // keywords, including when a breakpoint restores the default alignment.
+  const contentProperty = columns ? 'align-content' : 'justify-content';
+  const contentUtility = columns ? 'content' : 'justify';
+  const itemsUtility = columns ? 'items' : 'justify-items';
+
   const main =
     content === 'start' || content === 'end'
-      ? `[${columns ? 'align' : 'justify'}-content:${content}]`
-      : `${columns ? 'content' : 'justify'}-${content.replace('space-', '')}`;
+      ? `[${contentProperty}:${content}]`
+      : `${contentUtility}-${content.replace('space-', '')}`;
   const cross =
-    columns && (items === 'start' || items === 'end')
-      ? `[align-items:${items}]`
-      : `${columns ? 'items' : 'justify-items'}-${items}`;
+    columns && (items === 'start' || items === 'end') ? `[align-items:${items}]` : `${itemsUtility}-${items}`;
   return `${main} ${cross}`;
 }
 
-function areaClasses(value: string) {
-  const rows = (value || 'none').split('|').map(row => row.trim().split(' '));
+function hasRectangularAreas(rows: string[][]) {
   // Every occurrence of a name must fill a single rectangle. Check each
   // horizontal run against the preceding row without rescanning the matrix.
   const areas = new Map<string, { row: number; left: number; right: number }>();
   for (const [row, cells] of rows.entries()) {
-    if (cells.length !== rows[0].length) return;
+    if (cells.length !== rows[0].length) return false;
     for (let left = 0; left < cells.length; left++) {
       const name = cells[left];
       if (/^\.+$/.test(name)) continue;
-      if (!/^-?[a-zA-Z_][\w-]*$/.test(name)) return;
+      if (!/^-?[a-zA-Z_][\w-]*$/.test(name)) return false;
       let right = left;
       while (cells[right + 1] === name) right++;
       const previous = areas.get(name);
-      if (previous && (previous.row !== row - 1 || previous.left !== left || previous.right !== right)) return;
+      if (previous && (previous.row !== row - 1 || previous.left !== left || previous.right !== right)) return false;
       areas.set(name, { row, left, right });
       left = right;
     }
   }
+  return true;
+}
+
+function areaClasses(value: string) {
+  const rows = (value || 'none').split('|').map(row => row.trim().split(' '));
+  if (!hasRectangularAreas(rows)) return;
   const template = rows.map(row => `'${row.map(cell => cell.replaceAll('_', '\\_')).join('_')}'`).join('_');
   return `[grid-template-areas:${template}]`;
 }

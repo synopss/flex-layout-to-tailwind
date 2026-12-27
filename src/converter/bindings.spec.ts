@@ -105,6 +105,14 @@ describe('runtime sizing', () => {
     expect(html).not.toContain('fx');
   });
 
+  it('keeps the correct size in each branch when shrink can disable the width cap', () => {
+    const html = converted('[fxFlex]="compact ? 100 : 50" [fxShrink]="shrink"');
+    const noShrink = "('' + (shrink || '1')) === '0'";
+    const compact = `(${noShrink} ? 'basis-full' : 'basis-full max-w-[100%] box-border')`;
+    const regular = `(${noShrink} ? 'basis-[50%]' : 'basis-full max-w-[50%] box-border')`;
+    expect(html).toContain(`[class]="compact ? ${compact} : ${regular}"`);
+  });
+
   it.each([
     [3, 'tw-', 'tw-grow-', 'xs:tw-max-h-'],
     [4, 'tw', 'tw:grow-', 'tw:xs:max-h-'],
@@ -121,5 +129,13 @@ describe('runtime sizing', () => {
 
   it('leaves unrelated inline styles intact', () => {
     expect(converted('style="color:red" [fxGrow]="grow" fxFlex="50"')).toContain('style="color:red"');
+  });
+
+  it('does not turn a non-ASCII property into a sizing constraint by lowercasing it', () => {
+    // The Kelvin sign lowercases to k, but is a distinct character in a CSS property.
+    const style = 'style="min-bloc\u212A-size:1em"';
+    const html = converted('fxFlex="50" ' + style);
+    expect(html).toContain(style);
+    expect(html).toContain('max-w-[50%]');
   });
 });

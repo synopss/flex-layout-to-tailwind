@@ -14,5 +14,6 @@ FLTT migrates Angular Flex-Layout directives in HTML templates to Tailwind utili
 - Run migrations against disposable copies only during verification. The CLI can rewrite manifests, run installs and change templates in place.
 - Check file discovery and conversion together. Preserve unrelated classes, Angular expressions and unsupported attributes. Cover base and responsive attributes in both orders and check a second pass leaves the result unchanged.
 - Add a regression case for a bug. For changes to supported behavior, update the mapping examples and README where relevant.
+- Use [Code Simplifier](.agents/skills/code-simplifier/SKILL.md) for a readability pass over changed TypeScript before final verification. Keep migration behavior intact.
 - Follow the [verify skill](.agents/skills/verify/SKILL.md) for CLI changes. Run `npm run verify`, package review, Angular compilation and browser checks before handoff. Report failed or unrun checks explicitly.
 - See [adding a directive](.agents/skills/add-directive/SKILL.md) and [reviewing migrations](.agents/skills/review-migration/SKILL.md) for focused checks.

@@ -1,7 +1,13 @@
 import { type Element, isTag, isText } from 'domhandler';
-import { expressionEnd } from '../../../util/expression';
+import { blockCondition, blockOpening, expressionEnd, letDeclaration } from '../../../util/expression';
 import { angularInput, unboundName } from '../../../util/flex-layout';
-import { conflictUtility, decodedValue, hasProjectedClasses, normalizedStyle } from '../../../util/html';
+import {
+  conflictUtility,
+  decodedValue,
+  hasProjectedClasses,
+  normalizedStyle,
+  styleProperties,
+} from '../../../util/html';
 import { toTailwindValue } from '../../../util/tailwind';
 
 const spacingClass = {
@@ -46,14 +52,11 @@ export function hasSpacingConflict(element: Element, property: keyof typeof spac
     if (classConflict(host, input, value, spacingClass[property])) return true;
     if (input === 'style') {
       if (value.includes('{{')) return true;
-      return normalizedStyle(value)
-        .split(';')
-        .some(declaration => {
-          const name = declaration.split(':', 1)[0].trim().toLowerCase();
-          return property === 'gap'
-            ? /^(?:grid-)?(?:row-|column-)?gap$/.test(name)
-            : name === property || name.startsWith(property + '-');
-        });
+      return styleProperties(normalizedStyle(value)).some(rawName => {
+        const name = rawName.toLowerCase();
+        if (property === 'gap') return /^(?:grid-)?(?:row-|column-)?gap$/.test(name);
+        return name === property || name.startsWith(property + '-');
+      });
     }
     const name = unboundName(input);
     if (/^(?:ngStyle(?:\.[\w-]+)?|attr\.style|style)$/.test(name)) return true;
@@ -90,8 +93,8 @@ function childGridGap(child: Element) {
 // Angular block headers and braces appear as text on either side of the
 // elements they control. Only skip balanced syntax, never branch content.
 function hasTextItems(element: Element) {
-  const token =
-    /[\t\n\f\r ]+|}|@(?:else|empty|default|defer|placeholder|loading|error)\s*\{|@(?:if|else\s+if|for|switch|case|defer|placeholder|loading)\s*\(|@let\s+[a-zA-Z_$][\w$]*\s*=/y;
+  const syntax = [/[\t\n\f\r ]+/.source, '}', blockOpening.source, blockCondition.source, letDeclaration.source];
+  const token = new RegExp(syntax.join('|'), 'y');
   let depth = 0;
   for (const child of element.children) {
     if (!isText(child)) continue;
@@ -103,18 +106,24 @@ function hasTextItems(element: Element) {
       if (opening === '}') {
         if (!depth) return true;
         depth--;
-      } else if (opening.startsWith('@')) {
-        if (!opening.endsWith('{')) {
-          const declaration = opening.startsWith('@let');
-          const end = expressionEnd(text, token.lastIndex, declaration ? ';' : ')');
-          if (end === undefined) return true;
-          token.lastIndex = end;
-          if (declaration) continue;
-          while (/\s/.test(text[token.lastIndex] ?? '')) token.lastIndex++;
-          if (text[token.lastIndex++] !== '{') return true;
-        }
-        depth++;
+        continue;
       }
+      if (!opening.startsWith('@')) continue;
+
+      if (opening.endsWith('{')) {
+        depth++;
+        continue;
+      }
+
+      const declaration = opening.startsWith('@let');
+      const end = expressionEnd(text, token.lastIndex, declaration ? ';' : ')');
+      if (end === undefined) return true;
+      token.lastIndex = end;
+      if (declaration) continue;
+
+      while (/\s/.test(text[token.lastIndex] ?? '')) token.lastIndex++;
+      if (text[token.lastIndex++] !== '{') return true;
+      depth++;
     }
   }
   return depth !== 0;

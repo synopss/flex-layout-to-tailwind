@@ -7,15 +7,17 @@ import {
   conflictUtility,
   layoutUtility,
   normalizedStyle,
+  styleProperties,
   utility,
 } from '../util/html';
-import { hasLayoutConflict } from './extended/show-hide';
+import { hasLayoutConflict } from './layout-conflicts';
 import { isLiteral } from './literals';
 import { utilityName } from '../util/tailwind';
 
 type Attributes = Record<string, string>;
 type Project = (attrs: Attributes) => string[] | undefined;
 type Choice = { name: string; condition: string; yes: string; no: string };
+type BindingPlan = { attrs: Attributes; choices: Choice[]; bindings: Attributes };
 type Input = { key: string; name: string; value: string; bound: boolean; interpolated: boolean };
 
 // Keep binding text out of utility names. Only repeat simple property reads
@@ -45,28 +47,42 @@ function bindsClasses({ name, value, bound }: Input) {
   );
 }
 
-// Render all complete alternatives through the literal converter first. If any
-// input would remain, abandon the entire family before touching the real tag.
-function applyAlternatives(
-  element: Element,
-  family: Input[],
-  attrs: Attributes,
-  choices: Choice[],
-  bindings: Attributes,
-  project: Project,
-) {
-  // Each bit selects one branch of a conditional input. Use the same bit
-  // order below to rebuild the Angular expression from the resulting classes.
-  const cases: string[][] = [];
-  for (let index = 0; index < 2 ** choices.length; index++) {
-    const values = { ...attrs };
-    choices.forEach(({ name, yes, no }, bit) => {
-      values[name] = index & (1 << bit) ? yes : no;
-    });
+// Each choice doubles the cases. The all-false case determines the order
+// of the shared classes. Project on copies because conversion edits attributes.
+function projectAlternatives(attrs: Attributes, choices: Choice[], project: Project) {
+  let cases = [{ ...attrs }];
+  for (const { name, yes, no } of choices) {
+    cases = cases.flatMap(values => [
+      { ...values, [name]: no },
+      { ...values, [name]: yes },
+    ]);
+  }
+
+  const projections: string[][] = [];
+  for (const values of cases) {
     const tokens = project(values);
     if (!tokens) return;
-    cases.push(tokens);
+    projections.push(tokens);
   }
+  return projections;
+}
+
+function classExpression(choices: Choice[], alternatives: string[], depth = 0): string {
+  if (depth === choices.length) return `'${alternatives[0]}'`;
+  // The first half contains every outcome where this condition is false.
+  const middle = alternatives.length / 2;
+  const no = classExpression(choices, alternatives.slice(0, middle), depth + 1);
+  const yes = classExpression(choices, alternatives.slice(middle), depth + 1);
+  if (yes === no) return yes;
+  const branch = `${choices[depth].condition} ? ${yes} : ${no}`;
+  return depth === 0 ? branch : `(${branch})`;
+}
+
+// Only edit the real tag if every alternative can migrate.
+function applyAlternatives(element: Element, family: Input[], plan: BindingPlan, project: Project) {
+  const { attrs, choices, bindings } = plan;
+  const cases = projectAlternatives(attrs, choices, project);
+  if (!cases) return;
 
   const common = cases[0].filter(token => cases.every(tokens => tokens.includes(token)));
   const alternatives = cases.map(tokens =>
@@ -76,18 +92,9 @@ function applyAlternatives(
       .join(' '),
   );
 
-  function expression(bit: number, index: number): string {
-    if (bit === choices.length) return `'${alternatives[index]}'`;
-    const yes = expression(bit + 1, index | (1 << bit));
-    const no = expression(bit + 1, index);
-    if (yes === no) return yes;
-    const branch = `${choices[bit].condition} ? ${yes} : ${no}`;
-    return bit ? `(${branch})` : branch;
-  }
-
   if (alternatives.some(Boolean)) {
     if (inputs(element.attribs).some(bindsClasses)) return;
-    bindings['[class]'] = expression(0, 0);
+    bindings['[class]'] = classExpression(choices, alternatives);
   }
 
   for (const { key } of family) delete element.attribs[key];
@@ -110,8 +117,7 @@ const sizingProperty =
 
 function hasSizingStyle({ name, value, bound }: Input) {
   if (name === 'style') {
-    const declarations = normalizedStyle(value);
-    return bound || declarations.split(';').some(part => sizingProperty.test(part.split(':', 1)[0].trim()));
+    return bound || styleProperties(normalizedStyle(value)).some(property => sizingProperty.test(property));
   }
   if (/^(?:ngStyle|attr\.style)(?:\.|$)/i.test(name)) return true;
   return name.startsWith('style.') && sizingProperty.test(name.split('.')[1]);
@@ -160,6 +166,32 @@ export function preserveSizing(element: Element) {
   return blockedSizing(element, inputs(element.attribs)) || sizingClasses(element).length > 0;
 }
 
+function conditionalBasis(name: string, value: string): Choice | undefined {
+  // Only a finite choice of known bases can become statically discoverable utilities.
+  const option = /^(!?[\w$.]+)\s*\?\s*(.+?)\s*:\s*(.+)$/.exec(value);
+  if (!option || !property.test(option[1].replace(/^!/, ''))) return;
+  const yes = basisLiteral(option[2]);
+  const no = basisLiteral(option[3]);
+  if (yes === undefined || no === undefined) return;
+  return { name, condition: option[1], yes, no };
+}
+
+function isSimpleBasis(value: string) {
+  return !value || /^\d+(?:\.\d+)?(?:%|px|em|rem|vw|vh|vmin|vmax)?$/.test(value);
+}
+
+// A three-part shorthand supplies its own factors. It cannot safely share
+// a projected grow or shrink variable with the other breakpoints.
+function supportsDynamicFactors(attrs: Attributes, conditionalBases: Choice[]) {
+  for (const { yes, no } of conditionalBases) {
+    if (!isSimpleBasis(yes) || !isSimpleBasis(no)) return false;
+  }
+  return Object.entries(attrs).every(([name, value]) => {
+    if (name.startsWith('fxFlex')) return isSimpleBasis(value);
+    return !name.includes('.');
+  });
+}
+
 function planFlexBindings(family: Input[]) {
   const attrs: Attributes = {};
   const bindings: Attributes = {};
@@ -178,18 +210,15 @@ function planFlexBindings(family: Input[]) {
       const text = literal[1] ?? literal[2] ?? literal[3];
       // The input setter defaults numeric zero and the empty string to one.
       // String '0' (including an interpolation result) is truthy and stays zero.
-      attrs[name] = factor && (!text || (!interpolated && Number(literal[3]) === 0)) ? '1' : text;
+      const numericZero = !interpolated && Number(literal[3]) === 0;
+      attrs[name] = factor && (!text || numericZero) ? '1' : text;
       continue;
     }
 
     if (/^fxFlex(?:\.|$)/.test(name)) {
-      // Only a finite choice of known bases can become statically discoverable utilities.
-      const option = /^(!?[\w$.]+)\s*\?\s*(.+?)\s*:\s*(.+)$/.exec(value);
-      if (!option || !property.test(option[1].replace(/^!/, ''))) return;
-      const yes = basisLiteral(option[2]);
-      const no = basisLiteral(option[3]);
-      if (yes === undefined || no === undefined) return;
-      choices.push({ name, condition: option[1], yes, no });
+      const choice = conditionalBasis(name, value);
+      if (!choice) return;
+      choices.push(choice);
       continue;
     }
 
@@ -204,21 +233,24 @@ function planFlexBindings(family: Input[]) {
     choices.push({ name, condition: `('' + (${normalized} || '1')) === '0'`, yes: '0', no: '2' });
   }
 
-  // At most one conditional basis and the two factors, independent of
-  // breakpoint count. Explicit shorthands can override individual factors.
-  const conditional = choices.filter(choice => choice.name.startsWith('fxFlex'));
-  if (conditional.length > 1) return;
-  if (factors.length) {
-    const simple = (value: string) => !value || /^\d+(?:\.\d+)?(?:%|px|em|rem|vw|vh|vmin|vmax)?$/.test(value);
-    if (conditional.some(({ yes, no }) => !simple(yes) || !simple(no))) return;
-    if (
-      Object.entries(attrs).some(([name, value]) => (name.startsWith('fxFlex') ? !simple(value) : name.includes('.')))
-    ) {
-      return;
-    }
-  }
+  // Bound the number of projections to eight (one basis and two factors).
+  const conditionalBases = choices.filter(choice => choice.name.startsWith('fxFlex'));
+  if (conditionalBases.length > 1) return;
+  if (factors.length && !supportsDynamicFactors(attrs, conditionalBases)) return;
 
   return { attrs, bindings, choices, factors };
+}
+
+function restoreDynamicFactor(token: string, factors: string[]) {
+  const projectedFactor = /(^|:)(grow|shrink)(?:-0|-\[2\])$/;
+  return token.replace(projectedFactor, (original, prefix, factor) => {
+    if (!factors.includes(factor)) return original;
+    return `${prefix}${factor}-[var(--fltt-${factor})]`;
+  });
+}
+
+function hasDuplicateInputs(family: Input[]) {
+  return new Set(family.map(input => input.name)).size !== family.length;
 }
 
 function convertFlexBindings(element: Element, all: Input[], project: Project) {
@@ -227,22 +259,19 @@ function convertFlexBindings(element: Element, all: Input[], project: Project) {
 
   const existing = sizingClasses(element);
   if (!family.some(input => input.bound) && !existing.length) return;
-  if (new Set(family.map(input => input.name)).size !== family.length) return;
+  if (hasDuplicateInputs(family)) return;
   if (blockedSizing(element, all)) return;
 
   family.sort((a, b) => a.name.localeCompare(b.name));
   const plan = planFlexBindings(family);
   if (!plan) return;
 
-  const { attrs, bindings, choices, factors } = plan;
-  applyAlternatives(element, family, attrs, choices, bindings, values => {
-    const tokens = project(values)?.map(token =>
-      token.replace(/(^|:)(grow|shrink)(?:-0|-\[2\])$/, (original, prefix, factor) =>
-        factors.includes(factor) ? `${prefix}${factor}-[var(--fltt-${factor})]` : original,
-      ),
-    );
+  applyAlternatives(element, family, plan, values => {
+    const projected = project(values);
+    if (!projected) return;
+    const tokens = projected.map(token => restoreDynamicFactor(token, plan.factors));
     // A pre-existing utility is safe only when every outcome adds it anyway.
-    if (existing.some(token => !tokens?.includes(token))) return;
+    if (existing.some(token => !tokens.includes(token))) return;
     return tokens;
   });
 }
@@ -251,7 +280,7 @@ function convertGridBindings(element: Element, all: Input[], project: Project) {
   // Grid item placement is independent of the container's display.
   const family = all.filter(({ name }) => /^gdInline(?:\.|$)/.test(name) || isGridContainer(name));
   const inline = family.find(input => input.name === 'gdInline');
-  if (!inline || family.length < 2 || new Set(family.map(input => input.name)).size !== family.length) return;
+  if (!inline || family.length < 2 || hasDuplicateInputs(family)) return;
   if (
     inline.value.includes('{{') ||
     all.some(({ name }) => /^fx(?:Hide|Show|Layout)/.test(name)) ||
@@ -279,15 +308,11 @@ function convertGridBindings(element: Element, all: Input[], project: Project) {
     choices.push({ name: 'gdInline', condition, yes: 'true', no: 'false' });
   }
 
-  applyAlternatives(
-    element,
-    family,
-    attrs,
-    choices,
-    {},
-    ({ gdInline, ...tracks }) =>
-      project(tracks)?.map(token => (gdInline === 'true' ? token.replace(/(^|:)grid$/, '$1inline-grid') : token)),
-  );
+  applyAlternatives(element, family, { attrs, choices, bindings: {} }, ({ gdInline, ...tracks }) => {
+    const tokens = project(tracks);
+    if (gdInline !== 'true') return tokens;
+    return tokens?.map(token => token.replace(/(^|:)grid$/, '$1inline-grid'));
+  });
 }
 
 export function convertDependencies(element: Element, convertLiterals: (item: Element) => void) {

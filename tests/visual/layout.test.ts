@@ -9,7 +9,7 @@ import tailwindcss from 'tailwindcss';
 import { build } from 'vite';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { launchBrowser } from './browser';
-import { measureCards, measureMixed, measureResponsive } from './measurements';
+import { measureCards, measureGrid, measureMixed, measurePrintDisplay, measureResponsive } from './measurements';
 
 declare const fixture: typeof import('./render');
 const original = ['cards.html', 'responsive.html']
@@ -25,7 +25,7 @@ let after: Page;
 let migrated: string;
 let utilities: string;
 
-beforeAll(async () => {
+function migrateTemplates() {
   const template = join(project, 'cards.html');
   writeFileSync(template, original);
   const mixed = join(project, 'retained.html');
@@ -36,10 +36,17 @@ beforeAll(async () => {
   expect(partial).toContain('id="independent" class="flex flex-col"');
   migrated = readFileSync(template, 'utf8');
   expect(migrated).not.toMatch(/\b(?:fx(?:Layout|Flex|Hide|Show|Grow|Shrink)|gd[A-Z])/);
+}
 
+async function buildUtilities() {
   const config = createRequire(import.meta.url)('../../stubs/config.js');
   const plugin = tailwindcss({ ...config, content: [{ raw: migrated + '\n' + partial, extension: 'html' }] });
   utilities = (await postcss([plugin]).process('@tailwind utilities;', { from: undefined })).css;
+}
+
+beforeAll(async () => {
+  migrateTemplates();
+  await buildUtilities();
   await build({
     configFile: false,
     logLevel: 'error',
@@ -55,7 +62,7 @@ beforeAll(async () => {
     },
   });
   browser = await launchBrowser();
-  [before, after] = await Promise.all([render(true), render(false)]);
+  [before, after] = await Promise.all([render(original, 'original'), render(migrated, 'migrated')]);
 }, 90_000);
 
 afterAll(async () => {
@@ -63,7 +70,7 @@ afterAll(async () => {
   await browser?.close();
 });
 
-async function render(legacy: boolean, mixed?: string, width = 375) {
+async function render(html: string, mode: 'original' | 'migrated' | 'mixed', width = 375) {
   const page = await browser.newPage({ viewport: { width, height: 160 } });
   await page.setContent('<!doctype html><app-root></app-root>');
   await page.addStyleTag({
@@ -75,13 +82,18 @@ async function render(legacy: boolean, mixed?: string, width = 375) {
       #responsive { width: 320px; margin-top: 160px; }
       #wrapping { width: 160px; }
       #wrapping > i { width: 110px; height: 40px; }
-      ${legacy && !mixed ? '' : utilities}
+      ${mode === 'original' ? '' : utilities}
     `,
   });
   await page.addScriptTag({ path: bundle });
-  const data = { html: mixed ?? (legacy ? original : migrated), legacy };
+  const data = { html, legacy: mode !== 'migrated' };
   await page.evaluate(({ html, legacy }) => fixture.render(html, legacy), data);
   return page;
+}
+
+async function resizeBoth(width: number) {
+  const viewport = { width, height: 160 };
+  await Promise.all([before.setViewportSize(viewport), after.setViewportSize(viewport)]);
 }
 
 test.for([375, 599, 600, 768, 959, 960, 1024, 1279, 1280, 1440])(
@@ -96,8 +108,7 @@ test.for([375, 599, 600, 768, 959, 960, 1024, 1279, 1280, 1440])(
       await after.screenshot({ path: join(dir, 'migrated.png'), fullPage: true });
     });
 
-    const viewport = { width, height: 160 };
-    await Promise.all([before.setViewportSize(viewport), after.setViewportSize(viewport)]);
+    await resizeBoth(width);
 
     // Let Angular process matchMedia updates. Also ensure the reference directives really ran.
     const xs = width < 600;
@@ -151,6 +162,27 @@ test.for([375, 599, 600, 768, 959, 960, 1024, 1279, 1280, 1440])(
   },
 );
 
+function measureFactors(page: Page, grow: string, shrink: string) {
+  return page.evaluate(
+    ([grow, shrink]) => {
+      fixture.changeFactors(grow, shrink);
+      return ['bound-item', 'bound-length'].map(id => {
+        const item = document.getElementById(id)!;
+        const style = getComputedStyle(item);
+        return {
+          grow: style.flexGrow,
+          shrink: style.flexShrink,
+          basis: style.flexBasis,
+          min: style.minWidth,
+          max: style.maxWidth,
+          width: item.getBoundingClientRect().width,
+        };
+      });
+    },
+    [grow, shrink],
+  );
+}
+
 test('keeps main-axis bounds in sync as grow and shrink change at runtime', async () => {
   for (const [grow, shrink] of [
     ['0', '1'],
@@ -158,26 +190,10 @@ test('keeps main-axis bounds in sync as grow and shrink change at runtime', asyn
     ['2', '0'],
     ['2', '1'],
   ]) {
-    const read = (page: Page) =>
-      page.evaluate(
-        ([grow, shrink]) => {
-          fixture.changeFactors(grow, shrink);
-          return ['bound-item', 'bound-length'].map(id => {
-            const item = document.getElementById(id)!;
-            const style = getComputedStyle(item);
-            return {
-              grow: style.flexGrow,
-              shrink: style.flexShrink,
-              basis: style.flexBasis,
-              min: style.minWidth,
-              max: style.maxWidth,
-              width: item.getBoundingClientRect().width,
-            };
-          });
-        },
-        [grow, shrink],
-      );
-    const [reference, migrated] = await Promise.all([read(before), read(after)]);
+    const [reference, migrated] = await Promise.all([
+      measureFactors(before, grow, shrink),
+      measureFactors(after, grow, shrink),
+    ]);
     expect(reference[0]).toMatchObject({ grow, shrink });
     expect(migrated).toEqual(reference);
   }
@@ -186,17 +202,17 @@ test('keeps main-axis bounds in sync as grow and shrink change at runtime', asyn
 // Both sides of a partial migration use Flex-Layout and the same Tailwind CSS.
 // Reusing the live pages tests Angular's updates after the initial render.
 test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 30000 }, async (initial, t) => {
-  const pages = await Promise.all([render(true, retained, initial), render(true, partial, initial)]);
+  const pages = await Promise.all([render(retained, 'mixed', initial), render(partial, 'mixed', initial)]);
   t.onTestFinished(async () => {
     await Promise.all(pages.map(page => page.close()));
   });
 
   // Toggle without changing width first. A media update can otherwise
   // recalculate margins and hide a missing visibility notification.
-  let activated = false;
+  let hasVisitedPhoneWidth = false;
   for (const [step, width] of [initial, initial, initial, initial === 375 ? 1024 : 375, initial].entries()) {
     const hidden = step % 2 === 0;
-    activated ||= width === 375;
+    hasVisitedPhoneWidth ||= width === 375;
     await Promise.all(
       pages.map(async page => {
         await page.setViewportSize({ width, height: 720 });
@@ -208,7 +224,7 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
       show: hidden ? '8px' : '0px',
       template: width === 375 ? 'column' : 'row',
       count: 2,
-      implicit: activated ? 'flex' : 'block',
+      implicit: hasVisitedPhoneWidth ? 'flex' : 'block',
       containerDisplay: 'flex',
       spanDisplay: 'none',
       direction: 'row',
@@ -232,61 +248,29 @@ test.for([375, 1024])('preserves mixed layouts starting at %ipx', { timeout: 300
 });
 
 test('matches grid areas, flow, alignment and placement across a screen change', async () => {
-  const measure = (page: Page) =>
-    page.locator('#named-grid, #line-grid, #grid-flex, #grid-visibility').evaluateAll(grids =>
-      grids.map(grid => {
-        const style = getComputedStyle(grid);
-        const parent = grid.getBoundingClientRect();
-        return {
-          display: style.display,
-          areas: style.gridTemplateAreas,
-          flow: style.gridAutoFlow,
-          alignment: [style.alignContent, style.alignItems, style.justifyContent, style.justifyItems],
-          items: Array.from(grid.children, item => {
-            const css = getComputedStyle(item);
-            const { x, y, width, height } = item.getBoundingClientRect();
-            return [css.gridArea, css.justifySelf, css.alignSelf, x - parent.x, y - parent.y, width, height];
-          }),
-        };
-      }),
-    );
   for (const width of [599, 600, 375]) {
-    const viewport = { width, height: 160 };
-    await Promise.all([before.setViewportSize(viewport), after.setViewportSize(viewport)]);
-    await expect.poll(async () => (await measure(before))[0].flow).toBe(width < 600 ? 'row' : 'column dense');
-    expect(await measure(after)).toEqual(await measure(before));
+    await resizeBoth(width);
+    await expect.poll(async () => (await measureGrid(before))[0].flow).toBe(width < 600 ? 'row' : 'column dense');
+    expect(await measureGrid(after)).toEqual(await measureGrid(before));
   }
 });
 
 test('matches visibility when switching from screen to print', async () => {
-  const viewport = { width: 375, height: 160 };
-  await Promise.all([before.setViewportSize(viewport), after.setViewportSize(viewport)]);
-  const display = (page: Page) =>
-    page.evaluate(() => {
-      const layout = document.getElementById('print-layout')!;
-      return [
-        ...Array.from(
-          document.querySelectorAll('#screen-only, #print-only, #print-restore'),
-          node => getComputedStyle(node).display,
-        ),
-        getComputedStyle(layout).flexDirection,
-        getComputedStyle(layout.children[0]).display,
-      ];
-    });
+  await resizeBoth(375);
   const screen = ['inline', 'none', 'none', 'column', 'none'];
   const print = ['none', 'inline', 'inline-block', 'row', 'block'];
-  await expect.poll(() => display(before), { timeout: 5000 }).toEqual(screen);
-  expect(await display(after)).toEqual(screen);
+  await expect.poll(() => measurePrintDisplay(before), { timeout: 5000 }).toEqual(screen);
+  expect(await measurePrintDisplay(after)).toEqual(screen);
 
   // emulateMedia changes matchMedia but does not fire the browser's print
   // lifecycle events. Flex-Layout uses them to restore the active screen.
   const pages = [before, after];
   await Promise.all(pages.map(page => page.evaluate(() => window.dispatchEvent(new Event('beforeprint')))));
   await Promise.all(pages.map(page => page.emulateMedia({ media: 'print' })));
-  await expect.poll(() => display(before), { timeout: 5000 }).toEqual(print);
-  expect(await display(after)).toEqual(print);
+  await expect.poll(() => measurePrintDisplay(before), { timeout: 5000 }).toEqual(print);
+  expect(await measurePrintDisplay(after)).toEqual(print);
   await Promise.all(pages.map(page => page.emulateMedia({ media: 'screen' })));
   await Promise.all(pages.map(page => page.evaluate(() => window.dispatchEvent(new Event('afterprint')))));
-  await expect.poll(() => display(before), { timeout: 5000 }).toEqual(screen);
-  expect(await display(after)).toEqual(screen);
+  await expect.poll(() => measurePrintDisplay(before), { timeout: 5000 }).toEqual(screen);
+  expect(await measurePrintDisplay(after)).toEqual(screen);
 });

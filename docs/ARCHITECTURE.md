@@ -30,6 +30,7 @@ flowchart TD
 The [converter](../src/converter/converter.ts) visits parents before children so each child can use the layout of its parent.
 
 - [Bound inputs](../src/converter/bindings.ts) migrate together only when every possible literal alternative converts successfully.
+- [Layout checks](../src/converter/layout-conflicts.ts) detect classes, styles and bindings that compete with flex or grid display, direction and alignment. The [visibility converter](../src/converter/extended/show-hide.ts) uses these checks when restoring an element's display.
 - [Responsive groups](../src/converter/responsive.ts) keep aliases together when a [style conflict](../src/converter/style-conflicts.ts) could override the new utility. [Spacing checks](../src/converter/flex/layout-gap/spacing-conflicts.ts) also account for child margins, visibility and order.
 - [Parent reconciliation](../src/converter/parent-layout.ts) checks dependencies from children to parents, then restores retained layout and gap dependencies from parents to children.
 

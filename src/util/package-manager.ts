@@ -2,10 +2,14 @@ import { execSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join } from 'node:path';
 
+function managerFromLockfile(root: string) {
+  if (existsSync(join(root, 'pnpm-lock.yaml'))) return 'pnpm';
+  if (existsSync(join(root, 'yarn.lock'))) return 'yarn';
+  return 'npm';
+}
+
 export function installCommand(root: string, force: boolean, declared?: string): string {
-  const manager =
-    declared?.split('@')[0] ??
-    (existsSync(join(root, 'pnpm-lock.yaml')) ? 'pnpm' : existsSync(join(root, 'yarn.lock')) ? 'yarn' : 'npm');
+  const manager = declared?.split('@')[0] ?? managerFromLockfile(root);
   if (manager !== 'npm' && manager !== 'pnpm' && manager !== 'yarn') {
     throw new Error('Unsupported package manager. Use --skip-install and install dependencies manually.');
   }

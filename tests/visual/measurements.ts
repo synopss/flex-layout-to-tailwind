@@ -109,3 +109,37 @@ export function measureMixed(page: Page) {
     };
   });
 }
+
+export function measureGrid(page: Page) {
+  return page.locator('#named-grid, #line-grid, #grid-flex, #grid-visibility').evaluateAll(grids =>
+    grids.map(grid => {
+      const style = getComputedStyle(grid);
+      const parent = grid.getBoundingClientRect();
+      return {
+        display: style.display,
+        areas: style.gridTemplateAreas,
+        flow: style.gridAutoFlow,
+        alignment: [style.alignContent, style.alignItems, style.justifyContent, style.justifyItems],
+        items: Array.from(grid.children, item => {
+          const css = getComputedStyle(item);
+          const { x, y, width, height } = item.getBoundingClientRect();
+          return [css.gridArea, css.justifySelf, css.alignSelf, x - parent.x, y - parent.y, width, height];
+        }),
+      };
+    }),
+  );
+}
+
+export function measurePrintDisplay(page: Page) {
+  return page.evaluate(() => {
+    const layout = document.getElementById('print-layout')!;
+    return [
+      ...Array.from(
+        document.querySelectorAll('#screen-only, #print-only, #print-restore'),
+        node => getComputedStyle(node).display,
+      ),
+      getComputedStyle(layout).flexDirection,
+      getComputedStyle(layout.children[0]).display,
+    ];
+  });
+}
