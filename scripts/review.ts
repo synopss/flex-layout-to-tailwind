@@ -1,6 +1,5 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, readdirSync, existsSync } from 'node:fs';
-import { join, dirname, resolve } from 'node:path';
 import { FLEX_LAYOUT_ATTRIBUTES } from '../src/util/flex-layout';
 
 const errors: string[] = [];
@@ -10,16 +9,11 @@ for (const name of FLEX_LAYOUT_ATTRIBUTES) {
   if (!readme.includes(name)) errors.push(`Missing README support entry: ${name}`);
 }
 
-const markdown = (dir: string) =>
-  readdirSync(dir)
-    .filter(name => name.endsWith('.md'))
-    .map(name => join(dir, name));
-const skills = readdirSync('.agents/skills').map(name => join('.agents/skills', name, 'SKILL.md'));
-const documents = [...markdown('.'), ...markdown('docs'), ...skills];
+const documents = readdirSync('.').filter(name => name.endsWith('.md'));
 for (const file of documents) {
   for (const [, target] of read(file).matchAll(/\]\(([^)]+)\)/g)) {
     if (/^(?:[a-z]+:|#|\/)/i.test(target)) continue;
-    if (!existsSync(resolve(dirname(file), target.split('#')[0]))) errors.push(`${file}: missing ${target}`);
+    if (!existsSync(target.split('#')[0])) errors.push(`${file}: missing ${target}`);
   }
 }
 
@@ -43,7 +37,7 @@ for (const expected of requiredFiles) {
   if (!names.includes(expected)) errors.push(`Missing package file: ${expected}`);
 }
 for (const name of names) {
-  if (/^(tests|\.agents)\/|\.(spec|test)\./.test(name)) errors.push(`Unexpected package file: ${name}`);
+  if (/^tests\/|\.(spec|test)\./.test(name)) errors.push(`Unexpected package file: ${name}`);
 }
 console.log(`Package: ${names.length} files, ${size} bytes compressed.`);
 if (errors.length) throw new Error(errors.join('\n'));

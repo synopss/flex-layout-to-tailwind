@@ -4,7 +4,7 @@ Any contribution to improve the Angular Flex-Layout to Tailwind migrator is high
 
 ## Got a Question ?
 
-Start with the [README](README.md) and [product scope](docs/PRODUCT.md).
+Start with the [README](README.md).
 
 Before you ask a question, it is best to search for existing [Issues](/issues) that might help you. In case you have found a suitable issue and still need clarification, you can write your question in this issue. It is also advisable to search the internet for answers first.
 
@@ -76,12 +76,8 @@ Write Vitest suites in TypeScript. Vite transforms the tests. TypeScript checks 
 
 Browser comparisons check a representative fixture at ten widths. Inspect failures in `tests/visual/artifacts/`. Test additional layouts in the application, especially custom styles, dynamic directives and global resets. The fixtures use pinned dependencies and skip live installation in migrated apps.
 
-Use `npm start -- --help` for the development CLI. Read the [CLI design](docs/DESIGN.md) and [migration precautions](docs/SECURITY.md) before testing on a project.
+Use `npm start -- --help` for the development CLI. Test migrations on a disposable copy of the project.
 
-## Maintenance and review
+## Continuous integration
 
 [CI](.github/workflows/ci.yml) runs on pushes and pull requests to main, on demand and each Monday at 06:18 UTC. The Node 24 job also records a benchmark artifact. Weekly and manual runs add coverage, an outdated package report and a production audit. Compare benchmarks on similar machines and Node versions before attributing changes to the code.
-
-The optional [advisory review](.github/workflows/review.yml) runs only for same-repository pull requests when the maintainer sets the repository variable `FLTT_AI_REVIEW` to `true` and GitHub Models is available. It sends up to 20,000 bytes of selected source and test changes to GitHub Models. Results are saved as a seven-day artifact. The job cannot approve, merge or push.
-
-For agent-assisted work see the [verification](.agents/skills/verify/SKILL.md), [directive](.agents/skills/add-directive/SKILL.md) and [review](.agents/skills/review-migration/SKILL.md) guides. The maintainer owns commits, signing, pushes and release decisions.
