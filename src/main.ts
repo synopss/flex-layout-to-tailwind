@@ -4,7 +4,7 @@ import { handleArguments, terminalText } from './cli/cli';
 
 const program = new Command()
   .name('fltt')
-  .version('1.0.0-rc.1')
+  .version('1.0.0')
   .description('Migrate Angular Flex-Layout templates to Tailwind CSS')
   .option('-I, --input <path>', 'HTML file or project directory')
   .option('--dry-run', 'plan changes without writing files or installing packages')
