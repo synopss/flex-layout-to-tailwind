@@ -1,0 +1,16 @@
+{
+  "name": "fltt-angular-smoke",
+  "private": true,
+  "scripts": {
+    "test": "tsc --noEmit && vitest run"
+  },
+  "devDependencies": {
+    "@angular/compiler": "20.3.36",
+    "@angular/compiler-cli": "20.3.36",
+    "@angular/core": "20.3.36",
+    "@tailwindcss/postcss": "4.3.5",
+    "postcss": "8.5.35",
+    "tailwindcss": "4.3.5",
+    "typescript": "5.9.3"
+  }
+}

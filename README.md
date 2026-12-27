@@ -1,44 +1,50 @@
 # FLTT (Flex-Layout to Tailwind)
 
-This CLI helps you to migrate projects from the deprecated Angular Flex-Layout library to tailwindcss utility classes.
-This package has for goal to cover all cases seen in the Angular Flex-Layout library.
+This CLI helps you migrate Angular templates from the deprecated Flex-Layout library to Tailwind CSS utility classes.
 
-**:construction: This project is still under development. Use it at your own risks. :construction:**
+**:warning: FLTT edits files in place and may install dependencies. Back up your project and start with a dry run.**
 
 ## Installation
 
-Install the package globally using npm:
+Use Node.js 22.12 or later on the 22.x line, or Node.js 24. Install FLTT globally with npm.
+
 ```bash
 npm i -g flex-layout-to-tailwind
 ```
 
 ## Usage
 
-You can use the CLI using:
+Run `fltt` in a terminal to choose a project directory or an HTML file.
+
 ```bash
 fltt
 ```
 
-Or you can directly provide the input of your project as an option:
+You can also provide the path directly. Preview the changes first with `--dry-run`.
+
+```bash
+fltt --input ./path/to/your/project --dry-run
+```
+
+To apply the changes, run the same command without `--dry-run`.
+
 ```bash
 fltt --input ./path/to/your/project
 ```
 
-You can also add debug option:
+To migrate only the HTML templates and leave dependencies and configuration untouched, use `--templates-only`.
+
 ```bash
-fltt --input ./path/to/your/project --debug
+fltt --input ./path/to/your/project --templates-only
 ```
 
-You can also install dependencies by force if dependencies are not matching (by default this flag is false):
-```bash
-fltt --input ./path/to/your/project --forceInstallDependencies
-```
+Use `--debug` to see skipped paths or `--forceInstallDependencies` to force a dependency install. Run `fltt --help` for all options.
 
 ## Status
 
-Flex-Layout has two APIs: a static and a responsive one. The first one is used to handle fixed values, the second one adds breakpoints to handle responsiveness.
+The static API sets a fixed value, such as `fxLayout="row"`. The responsive API applies a value at a breakpoint, such as `fxLayout.xs="column"`.
 
-This following tables show all attributes covered by the migration from this CLI.
+The tables below show which attributes FLTT can migrate. Review warnings and check your layouts before removing Flex-Layout.
 
 ### API for DOM containers
 
@@ -47,29 +53,33 @@ This following tables show all attributes covered by the migration from this CLI
 | fxLayout              | :white_check_mark: | :white_check_mark: |
 | fxLayoutAlign         | :white_check_mark: | :white_check_mark: |
 | fxLayoutGap           | :white_check_mark: | :white_check_mark: |
-| gdAlignColumns        | :x:                | :x:                |
-| gdAlignRows           | :x:                | :x:                |
-| gdAreas               | :x:                | :x:                |
-| gdAuto                | :x:                | :x:                |
-| gdColumns             | :x:                | :x:                |
-| gdGap                 | :x:                | :x:                |
-| gdGridAlign           | :x:                | :x:                |
-| gdRows                | :x:                | :x:                |
+| gdAlignColumns        | :white_check_mark: | :white_check_mark: |
+| gdAlignRows           | :white_check_mark: | :white_check_mark: |
+| gdAreas               | :white_check_mark: | :white_check_mark: |
+| gdAuto                | :white_check_mark: | :white_check_mark: |
+| gdColumns             | :white_check_mark: | :white_check_mark: |
+| gdGap                 | :white_check_mark: | :white_check_mark: |
+| gdInline              | :white_check_mark: | :x:                |
+| gdRows                | :white_check_mark: | :white_check_mark: |
 
+Grid directives support literal values. `gdAreas` requires rectangular areas, and `gdGap` accepts one or two lengths. Use `gdInline` with a grid directive such as `gdColumns`. Apply breakpoints to that directive, for example `gdColumns.xs`.
 
 ### API for DOM elements
 
 | Flex-Layout Attribute    | Static API         | Responsive API     |
 |--------------------------|--------------------|--------------------|
-| fxFlex, fxGrow, fxShrink | :white_check_mark: | :white_check_mark: |
+| fxFlex                   | :white_check_mark: | :white_check_mark: |
+| fxGrow, fxShrink         | :white_check_mark: | No API             |
 | fxFlexOrder              | :white_check_mark: | :white_check_mark: |
 | fxFlexOffset             | :white_check_mark: | :white_check_mark: |
 | fxFlexAlign              | :white_check_mark: | :white_check_mark: |
 | fxFlexFill, fxFill       | :white_check_mark: | No API             |
-| gdArea                   | :x:                | :x:                |
-| gdColumn                 | :x:                | :x:                |
-| gdRow                    | :x:                | :x:                |
-| gdGridAlign              | :x:                | :x:                |
+| gdArea                   | :white_check_mark: | :white_check_mark: |
+| gdColumn                 | :white_check_mark: | :white_check_mark: |
+| gdRow                    | :white_check_mark: | :white_check_mark: |
+| gdGridAlign              | :white_check_mark: | :white_check_mark: |
+
+`fxGrow` and `fxShrink` require `fxFlex`. Grid items support named areas, grid lines, spans and literal alignment values.
 
 ### API for any element
 
@@ -79,15 +89,17 @@ This following tables show all attributes covered by the migration from this CLI
 | fxShow                | :white_check_mark: | :white_check_mark: |
 | ngClass               | :x:                | :x:                |
 | ngStyle               | :x:                | :x:                |
-| imgSrc                | :x:                | :x:                |
+| src on img (ImgSrc)   | :x:                | :x:                |
+
+`fxHide` and `fxShow` support screen and print breakpoints. FLTT preserves ordinary Angular bindings and image sources, and flags responsive variants for manual review.
 
 ## Contributing
 
-Want to report a bug or contribute some code? Amazing! Please read up on our guidelines for [contributing](https://github.com/synopss/migrate-angular-flex-to-tailwind/blob/main/CONTRIBUTING.md).
+To report a bug or contribute code, please read the [contributing guidelines](CONTRIBUTING.md).
 
 ## Code of Conduct
 
-Please read and follow our [Code of Conduct](https://github.com/synopss/migrate-angular-flex-to-tailwind/blob/main/CODE_OF_CONDUCT.md).
+Please read and follow our [Code of Conduct](CODE_OF_CONDUCT.md).
 
 ## License
 

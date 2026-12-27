@@ -1,75 +1,32 @@
-import { expectValidConversion } from '../../../util/test-util';
+import { expectDivClasses } from '../../../util/test-util';
+import { transformTemplate } from '../../transform';
 
-describe('fxFlexOffset directives migration', () => {
-  it('should convert fxFlexOffset with no value', () => {
-    expectValidConversion(`<div fxFlexOffset></div>`, 'ml-0');
-  });
+describe.each([
+  ['default', 'ml'],
+  ['flex-row', 'ml'],
+  ['flex-col', 'mt'],
+])('fxFlexOffset with %s direction', (direction, margin) => {
+  it.each([
+    ['fxFlexOffset', '0'],
+    ['fxFlexOffset=""', '0'],
+    ['fxFlexOffset="20"', '[20%]'],
+    ['fxFlexOffset="20%"', '[20%]'],
+    ['fxFlexOffset="8px"', '2'],
+    ['fxFlexOffset="33px"', '[33px]'],
+    ['fxFlexOffset="18vh"', '[18vh]'],
+    ['fxFlexOffset="15vw"', '[15vw]'],
+    ['fxFlexOffset.xs', '0'],
+  ])('converts %s on the main axis', (attribute, amount) => {
+    const prefix = attribute.endsWith('.xs') ? 'xs:' : '';
+    const expected = `${prefix}${margin}-${amount}`;
+    if (direction === 'default') {
+      expectDivClasses(attribute, expected);
+      return;
+    }
 
-  it('should convert fxLayout with empty value', () => {
-    expectValidConversion(`<div fxFlexOffset=""></div>`, 'ml-0');
-  });
-
-  it('should convert fxFlexOffset with value with no unit', () => {
-    expectValidConversion(`<div fxFlexOffset="20"></div>`, 'ml-[20%]');
-  });
-
-  it('should convert fxFlexOffset with % value', () => {
-    expectValidConversion(`<div fxFlexOffset="20%"></div>`, 'ml-[20%]');
-  });
-
-  it('should convert fxFlexOffset with valid tailwind px value', () => {
-    expectValidConversion(`<div fxFlexOffset="8px"></div>`, 'ml-2');
-  });
-
-  it('should convert fxFlexOffset with non-valid tailwind px value', () => {
-    expectValidConversion(`<div fxFlexOffset="33px"></div>`, 'ml-[33px]');
-  });
-
-  it('should convert fxFlexOffset with vh value', () => {
-    expectValidConversion(`<div fxFlexOffset="18vh"></div>`, 'ml-[18vh]');
-  });
-
-  it('should convert fxFlexOffset with vw value', () => {
-    expectValidConversion(`<div fxFlexOffset="15vw"></div>`, 'ml-[15vw]');
-  });
-
-  it('should convert fxFlexOffset with no value with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset></div></div>`, 'mt-0');
-  });
-
-  it('should convert fxLayout with empty value with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset=""></div></div>`, 'mt-0');
-  });
-
-  it('should convert fxFlexOffset with value with no unit with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset="20"></div></div>`, 'mt-[20%]');
-  });
-
-  it('should convert fxFlexOffset with % value with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset="20%"></div></div>`, 'mt-[20%]');
-  });
-
-  it('should convert fxFlexOffset with valid tailwind px value with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset="8px"></div></div>`, 'mt-2');
-  });
-
-  it('should convert fxFlexOffset with non-valid tailwind px value with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset="33px"></div></div>`, 'mt-[33px]');
-  });
-
-  it('should convert fxFlexOffset with vh value with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset="18vh"></div></div>`, 'mt-[18vh]');
-  });
-
-  it('should convert fxFlexOffset with vw value with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset="15vw"></div></div>`, 'mt-[15vw]');
-  });
-
-  it('should convert fxFlexOffset with breakpoint', () => {
-    expectValidConversion(`<div fxFlexOffset.xs></div>`, 'xs:ml-0');
-  });
-
-  it('should convert fxFlexOffset with breakpoint with parent flex direction being column', () => {
-    expectValidConversion(`<div class="flex flex-col"><div fxFlexOffset.xs></div></div>`, 'xs:mt-0');
+    const parent = `<div class="flex ${direction}">`;
+    const result = transformTemplate(`${parent}<div ${attribute}></div></div>`);
+    expect(result).toEqual({ html: `${parent}<div class="${expected}"></div></div>`, warnings: [] });
+    expect(transformTemplate(result.html)).toEqual(result);
   });
 });

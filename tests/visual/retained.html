@@ -1,0 +1,31 @@
+<section id="toggle-hide" fxLayout="row" fxLayoutGap="8px">
+  <i [fxFlex]="label.length * 10">A</i><ng-container><b [fxHide]="hidden">B</b></ng-container>
+</section>
+<section id="toggle-show" fxLayout="row" fxLayoutGap="8px">
+  <i [fxFlex]="label.length * 10">A</i><b [fxShow]="hidden">B</b>
+</section>
+<section id="template" fxLayout="row" fxLayout.xs="column">
+  <ng-template [ngIf]="inline"><i [fxFlex]="label.length * 10">A</i></ng-template><b fxFlex="50">B</b>
+</section>
+<section id="responsive-parent"><i fxFlex.xs="50">A</i><b>B</b></section>
+<section id="container-display" class="hidden" fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></section>
+<span id="replace-class" fxHide [className]="label">A</span>
+<section id="direction" class="flex-col" fxLayout="row"><i fxFlex="50">A</i><b>B</b></section>
+<section id="trailing" style="width:320px;height:320px" fxLayout="row wrap" fxLayoutGap="8px">
+  <i style="width:156px">A</i><i style="width:156px">B</i><i [className]="inline ? 'hidden' : ''">C</i>
+</section>
+<section id="comment" fxLayout="row wrap" fxLayoutGap="8px">
+  <i style="/* fallback */ margin-right:40px">A</i><i>B</i>
+</section>
+<section id="combined" class="gap-8" fxLayout="row" fxLayoutGap="8px"><i>A</i><i>B</i></section>
+<section id="independent" fxLayout="column"><i>A</i><b>B</b></section>
+<section id="mixed-alias" [fxLayout]="'row'" fxLayout.xs="column"><i>A</i><b>B</b></section>
+<section id="margin" fxLayout="row" fxLayoutGap="8px"><i class="mr-8">A</i><b>B</b></section>
+<section fxLayout="row"><i id="replace-order" [className]="label" fxFlexOrder="3">A</i><b>B</b></section>
+<section id="text-gap" fxLayout="row" fxLayoutGap="8px"><i>A</i>{{ label }}<b>B</b></section>
+<section id="contents-gap" fxLayout="row" fxLayoutGap="8px"><i>A</i><span class="contents"><b>B</b><b>C</b></span></section>
+<section id="fill-margin" fxFill style="margin:20px">A</section>
+<section fxLayout="row"><i id="runtime-order" [ngClass]="orderClass" fxFlexOrder="2">A</i><b class="order-8">B</b></section>
+<section id="implicit-inline" class="inline-flex"><i fxFlex="50">A</i></section>
+<section id="explicit-inline" fxLayout="row inline"><i fxFlex="50">A</i></section>
+<section id="positioned" fxLayout="row" fxLayoutGap="8px"><i fxFlex>A</i><b style="position:absolute">B</b></section>

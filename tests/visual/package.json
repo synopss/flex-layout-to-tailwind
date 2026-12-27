@@ -1,0 +1,20 @@
+{
+  "name": "fltt-visual",
+  "private": true,
+  "scripts": {
+    "test": "tsc --noEmit && vitest run"
+  },
+  "devDependencies": {
+    "@angular/cdk": "15.2.9",
+    "@angular/common": "15.2.10",
+    "@angular/compiler": "15.2.10",
+    "@angular/core": "15.2.10",
+    "@angular/flex-layout": "15.0.0-beta.42",
+    "@angular/platform-browser": "15.2.10",
+    "playwright-core": "1.66.1",
+    "postcss": "^8.5.6",
+    "rxjs": "7.8.2",
+    "tailwindcss": "3.4.17",
+    "zone.js": "0.13.3"
+  }
+}

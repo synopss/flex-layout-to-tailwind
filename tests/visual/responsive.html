@@ -1,0 +1,87 @@
+<aside id="responsive">
+  <section id="hidden-layout" fxHide fxLayout.xs="column">hidden</section>
+  <section id="shown-layout" fxHide fxShow.xs fxLayout="column">
+    <span>first</span><span>second</span>
+  </section>
+  <div id="overlap" fxLayout="row" fxLayout.gt-xs="column" fxLayout.md="row">
+    <i>One</i><i>Two</i>
+  </div>
+  <div fxLayout="column">
+    <div id="nested" fxLayoutAlign="center" fxLayout="row"><i>One</i><i>Two</i></div>
+  </div>
+  <div fxLayout="row" fxLayout.xs="column">
+    <div id="offset" fxFlexOffset.xs="8px">text</div>
+  </div>
+  <div id="gap" fxLayout="row" fxLayout.xs="column" fxLayoutGap="10%">
+    <div>1</div><div>2</div>
+  </div>
+  <div id="gap-offset" fxLayout="row" fxLayoutGap="10%">
+    <div>1</div><div fxFlexOffset="8px">2</div>
+  </div>
+  <div id="gap-reverse" fxLayout="row-reverse" fxLayoutGap="10%">
+    <div>1</div><div>2</div>
+  </div>
+  <div id="wrapping" fxLayout="row wrap" fxLayout.xs="row"><i>One</i><i>Two</i></div>
+  <span id="shown-inline" fxHide fxShow.xs>abc</span>
+  <div id="fixed-sizes" fxLayout="row"><i fxFlex="100px"></i><i fxFlex="300px"></i></div>
+  <div id="responsive-sizes" fxLayout="row"><i fxFlex.xs="100px"></i><i fxFlex="100"></i></div>
+  <div id="column-sizes" fxLayout="column" style="height:320px">
+    <ng-container><i fxFlex="100px"></i><i fxFlex="300px"></i></ng-container>
+  </div>
+  <div id="hidden-gap" fxLayout="row" fxLayoutGap="10%">
+    <i fxFlex="100">a</i><i fxFlex="100">b</i><i fxHide.xs>c</i>
+  </div>
+  <div id="ordered-gap" fxLayout="row" fxLayoutGap="10%">
+    <i fxFlex="100" fxFlexOrder="2">a</i><i fxFlex="100" fxFlexOrder="1">b</i>
+  </div>
+  <span id="inline-style" fxHide.xs style="display:inline-block">hi</span>
+  <span id="inline-restore" fxHide fxShow.xs style="display:inline-block">hi</span>
+  <span id="false-text" [fxShow]="falseText">hi</span>
+  <span id="empty-text" [fxHide]="emptyText">hi</span>
+  <span id="bound-hide" [fxHide]="hidden">hi</span>
+  <div fxLayout="row">
+    <i id="bound-item" fxFlex="50" [fxGrow]="grow" [fxShrink]="shrink"></i><b fxFlex="100"></b>
+  </div>
+  <div fxLayout="row">
+    <i id="bound-length" fxFlex="100px" [fxGrow]="grow" [fxShrink]="shrink"></i><b fxFlex="300px"></b>
+  </div>
+  <div id="bound-grid" gdColumns="1fr 1fr" [gdInline]="inline"><i>A</i><i>B</i></div>
+  <div id="implicit-row"><ng-container><i fxFlex="50" [fxGrow]="grow">A</i><i fxFlex="50">B</i></ng-container></div>
+  <div id="conditional" class="{{ label === 'Other' ? 'panel flex highlight' : 'panel' }}" fxLayout="column">
+    <i>A</i><i>B</i>
+  </div>
+  <div id="conditional-gap" class="{{ label === 'Other' ? 'x px-2 y' : 'x' }}" fxLayout="row" fxLayoutGap="10%">
+    <i>A</i><i>B</i>
+  </div>
+  <div id="grid-gap" fxLayout="row" fxLayoutGap="8px grid">
+    <ng-container><i>A</i><i>B</i></ng-container><i ngNonBindable>C</i>
+  </div>
+  <div id="wrapped-gap" style="height:320px" fxLayout="row wrap" fxLayoutGap="10px">
+    <i style="width:160px">A</i><i style="width:160px">B</i>
+  </div>
+  <div id="space-grid" gdColumns="1fr" gdInline=" false "><i>A</i></div>
+  <div id="entity-grid" gdColumns="1fr" gdInline="&#102;alse"><i>A</i></div>
+</aside>
+<article id="named-grid" style="width: 300px; height: 160px"
+  gdColumns="80px 120px" gdRows="40px 60px"
+  gdAreas="hero hero | body rail" gdAreas.xs="hero hero | rail body"
+  gdAuto="column dense" gdAuto.xs="row"
+  gdAlignColumns="space-between end" gdAlignColumns.xs="center start"
+  gdAlignRows="center start" gdAlignRows.xs="end center">
+  <i gdArea="hero" gdGridAlign="center end" gdGridAlign.xs="start center">A</i>
+  <b gdArea="body" gdArea.xs="rail">B</b>
+</article>
+<article id="line-grid" gdColumns="80px 120px" gdRows="40px 60px">
+  <i gdColumn="1 / 3" gdRow="span 2" gdColumn.xs="2" gdRow.xs="1">C</i>
+</article>
+<span id="screen-only" fxHide.print>Screen</span>
+<span id="print-only" fxHide fxShow.print>Print</span>
+<span id="print-restore" style="display:inline-block" fxHide.xs fxShow.print>Restore</span>
+
+<div id="print-layout" fxLayout="row" fxLayout.xs="column" fxShow.print>
+  <span fxHide.xs>Screen breakpoint</span>
+</div>
+<article gdColumns="80px 120px" gdAreas="main side">
+  <div id="grid-flex" gdArea="main" fxLayout="column"><i fxFlex>Nested</i></div>
+  <i id="grid-visibility" gdColumn="2" [fxHide]="hidden">Hidden</i>
+</article>
